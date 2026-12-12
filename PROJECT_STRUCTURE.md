@@ -1,9 +1,9 @@
 # Project Structure (Discussion Draft)
- 
+
 Proposed layout for the NBA prediction project.
- 
+
 ## Proposed Structure
- 
+
 ```
 nba-predictor/
 ├── README.md              # Project overview, structure, how to run
@@ -26,12 +26,12 @@ nba-predictor/
 │   ├── clean.py           # Cleans seasons, merges games, handles NBA Cup games
 │   ├── elo.py             # Elo rating calculation
 │   ├── rolling.py         # Rolling / season-to-date stats up to each game
-│   ├── features.py        # Assembles final feature dataset               
-│   ├── selection.py       # Feature selection pipeline                    
+│   ├── features.py        # Assembles final feature dataset             
+│   ├── selection.py       # Feature selection pipeline                  
 │   ├── train.py           # Training pipelines for ML models (+ calibration)
 │   ├── evaluate.py        # Metrics, scoring models on the test set
 │   ├── predict.py         # Predict new games with the saved models
-│   └── simulate.py        # Simulation of the remaining season            
+│   └── simulate.py        # Simulation of the remaining season          
 │
 ├── notebooks/
 │   └── eda.ipynb          # Exploratory analysis on the training set
@@ -41,73 +41,80 @@ nba-predictor/
 └── report/                # LaTeX report
     └── figures/           # plots.py saves figures here
 ```
- 
+
 ## Pipeline Flow
- 
+
 ```
 download → clean → elo → rolling → features → selection → train → evaluate → predict → simulate → app
 ```
- 
+
 `elo.py` and `rolling.py` each compute team-level quantities up to every game. `features.py` then merges them with context features (home/away, rest days, back-to-backs, home-minus-away differences) into the final dataset.
- 
+
 Each step reads the output of the previous one, so `main.py` can run the whole chain or a single step (e.g. `python main.py --step features`).
- 
+
 ## Open Questions
- 
+
 ### 1. Shared feature logic for training and simulation
+
 In simulation, features must be updated after each simulated game. If `rolling.py` and `features.py` only build one big historical table, we would need to rewrite that logic for `simulate.py`, and the two versions could drift apart.
- 
+
 **Proposal:** keep a running "team state" (Elo, rolling stats, last game date) that updates game by game. The same code builds the historical dataset and drives the simulation.
- 
+
 **`rolling.py` rules:**
+
 - Every value for a game uses only games played *before* it (compute, then shift by one game).
 - Windows are configurable in `config.py` (e.g. last 5, 10, 20 games, plus season-to-date).
 - Early-season games (few prior games in the window) need a policy: blend with previous-season values, or use a minimum number of games.
 - Rolling windows should not cross into a new season unless we decide that deliberately.
- 
+
 ### 2. How dynamic should the simulation be?
+
 - **Static:** precompute win probabilities for all remaining games from today's stats, then sample outcomes. Fast and simple, but ignores how simulated results change the teams.
 - **Dynamic:** re-predict as simulated games are played. More realistic but slower over thousands of runs.
 - **Middle path:** re-predict once per game day in batches.
-  
+
 ### 3. NBA Cup games in `clean.py`
+
 Need to verify how these are tagged in the API before removing anything. Most Cup games count toward the regular season record; only the championship game does not (to be verified).
- 
+
 ### 4. Elo parameters
+
 K-factor, home-court advantage, and regression to the mean between seasons should live in `config.py` and be tuned on the validation set.
- 
+
 ### 5. Feature selection approach (`selection.py`)
+
 Dataset is modest (~1,200 games per season) with many correlated features.
- 
+
 **Proposal:**
+
 1. Drop near-duplicate (highly correlated) features
 2. Compare feature *groups* via ablation (Elo only, + rolling form, + rest/schedule, + advanced stats)
 3. Confirm with permutation importance or L1 logistic regression on validation data
 4. Use time-aware CV (expanding window by season), never random folds
 5. Save the final feature list to `models/` so `predict.py` uses exactly the same features
- 
+
 Selection uses train and validation seasons only, never the test season.
- 
+
 ### 6. Calibration placement
+
 Fit calibration in `train.py` (on validation data); `evaluate.py` only reports results.
- 
+
 ## Task Split (to fill in)
- 
-| Module | Owner | Status |
-|--------|-------|--------|
-| download.py, clean.py | | |
-| elo.py | | |
-| rolling.py | | |
-| features.py | | |
-| selection.py | | |
-| train.py, evaluate.py | | |
-| predict.py, simulate.py | | |
-| app.py | | |
-| report | | |
- 
+
+| Module                  | Owner | Status |
+| ----------------------- | ----- | ------ |
+| download.py, clean.py   |       |        |
+| elo.py                  |       |        |
+| rolling.py              |       |        |
+| features.py             |       |        |
+| selection.py            |       |        |
+| train.py, evaluate.py   |       |        |
+| predict.py, simulate.py |       |        |
+| app.py                  |       |        |
+| report                  |       |        |
+
 ## Decisions Log
- 
+
 | Date | Decision | Agreed by |
-|------|----------|-----------|
-| | | |
- 
+| ---- | -------- | --------- |
+|      |          |           |
