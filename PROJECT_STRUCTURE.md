@@ -103,7 +103,8 @@ Fit calibration in `train.py` (on validation data); `evaluate.py` only reports r
 
 | Module                  | Owner | Status |
 | ----------------------- | ----- | ------ |
-| download.py, clean.py   | [@Nikos25K](https://github.com/Nikos25K) | To do |
+| download.py             | [@Nikos25K](https://github.com/Nikos25K) | To do |
+| clean.py                | [@Nikos25K](https://github.com/Nikos25K) | To do |
 | elo.py                  | [@orestis-koutroumpas](https://github.com/orestis-koutroumpas) | To do |
 | rolling.py              | [@orestis-koutroumpas](https://github.com/orestis-koutroumpas) | To do |
 | features.py             | [@orestis-koutroumpas](https://github.com/orestis-koutroumpas) | To do |
