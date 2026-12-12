@@ -1,1 +1,220 @@
 # NBA-Predictor
+
+
+# 🏀 NBA Game Predictor
+
+Machine learning models that predict the outcome of NBA regular season games, plus an app that simulates the remainder of the current regular season.
+
+> **Status:** 🚧 In development. See the [Roadmap](#roadmap).
+
+---
+
+## Table of Contents
+
+- [Overview](#overview)
+- [Data](#data)
+- [Methodology](#methodology)
+  - [Feature Engineering](#feature-engineering)
+  - [Train / Validation / Test Split](#train--validation--test-split)
+  - [Models](#models)
+  - [Evaluation](#evaluation)
+- [Season Simulation](#season-simulation)
+- [The App](#the-app)
+- [Project Structure](#project-structure)
+- [Getting Started](#getting-started)
+- [Roadmap](#roadmap)
+- [Team](#team)
+- [Disclaimer](#disclaimer)
+- [Acknowledgements](#acknowledgements)
+
+---
+
+## Overview
+
+The goal of this project is to:
+
+1. **Collect** historical NBA game data using [`nba_api`](https://github.com/swar/nba_api).
+2. **Engineer** pre-game features for every regular season game, using only information available *before* tip-off.
+3. **Train** machine learning models to predict game outcomes (home win vs. away win) as a probability.
+4. **Validate and test** the models on the most recent seasons, respecting time order.
+5. **Build an app** that uses the best model to simulate the rest of the current regular season and estimate final standings.
+
+## Data
+
+All data is pulled from the NBA's public stats endpoints through the open-source [`nba_api`](https://github.com/swar/nba_api) Python package.
+
+Planned data sources (endpoints):
+
+| Data                           | Purpose                                    |
+| ------------------------------ | ------------------------------------------ |
+| Game logs (team level)         | Results, box score stats, home/away, dates |
+| Season schedule                | Remaining games to simulate                |
+| Standings                      | Season-to-date records and seeding         |
+| Advanced team stats (optional) | Offensive/defensive rating, pace, etc.     |
+
+Raw API responses are cached locally in `data/raw/` to avoid repeated calls and rate limiting. Data files are **not** committed to the repository (see `.gitignore`).
+
+## Methodology
+
+### Feature Engineering
+
+Features for each game are computed using **only games played before it** in the same season (plus carry-over information from previous seasons where useful). This prevents data leakage.
+
+Planned feature groups:
+
+- **Season-to-date performance:** win %, points scored/allowed, net rating, eFG%, turnover rate, rebounding rate, pace.
+- **Recent form:** rolling averages over the last N games (e.g. 5, 10, 20).
+- **Context:** home/away, days of rest, back-to-back games, games played in the last 7 days.
+- **Strength ratings:** Elo rating (or similar) updated after every game.
+- **Matchup features:** differences between home and away team stats, head-to-head history.
+- **Early-season handling:** blending previous-season ratings with current-season stats when few games have been played.
+- **Later additions (optional):** player availability/injuries, travel distance, roster changes.
+
+Each row in the final dataset represents one game, with features for both teams (or home-minus-away differences) and a target label `home_win` (1/0).
+
+### Train / Validation / Test Split
+
+The split is **chronological**, never random, so the models are always evaluated on seasons they have not seen:
+
+| Set        | Seasons (example, configurable)            | Role                                                  |
+| ---------- | ------------------------------------------ | ----------------------------------------------------- |
+| Train      | Earlier seasons (e.g. 2015-16 → 2023-24)  | Fit the models                                        |
+| Validation | A more recent season (e.g. 2024-25)        | Tune hyperparameters, select features and models      |
+| Test       | The newest completed season (e.g. 2025-26) | Final, untouched performance estimate                 |
+| Simulation | Current season (2026-27)                   | Features built up to today, remaining games simulated |
+
+Features for every game in every season are built "up to that game", as described above.
+
+### Models
+
+Models will be compared from simple to complex:
+
+- **Baselines:** always predict home team; Elo-only prediction.
+- **Logistic Regression**
+- **Random Forest**
+- **Gradient Boosting** (XGBoost / LightGBM)
+- **Neural network** (optional)
+
+Probabilities will be **calibrated** (e.g. Platt scaling or isotonic regression) because the simulation depends on reliable win probabilities, not just correct labels.
+
+### Evaluation
+
+- **Accuracy**
+- **Log loss** and **Brier score** (quality of probabilities)
+- **ROC AUC**
+- **Calibration curves**
+- Comparison against baselines and, where possible, accuracy over the course of the season (early-season vs. late-season games)
+
+For reference, always picking the home team is typically right around 58-60% of the time, and strong public models usually land in the mid-60s. Results here will be reported honestly, including negative findings.
+
+## Season Simulation
+
+Once a model is selected, the app simulates the rest of the current regular season:
+
+1. Load the current standings and the remaining schedule.
+2. For each remaining game, compute features from the games played so far.
+3. Predict the home win probability and sample the outcome.
+4. **Update team stats after each simulated game** so later predictions reflect simulated results.
+5. Repeat the full process thousands of times (Monte Carlo simulation).
+
+Outputs include:
+
+- Projected final win totals and standings per team
+- Playoff and play-in probabilities
+- Seed distribution for each team
+- Probability of each team finishing with the best record
+
+## The App
+
+A web app (planned stack: **Streamlit**) with these views:
+
+- **Game predictor:** pick a matchup and date, see the predicted win probability.
+- **Season simulator:** run the simulation and explore projected standings.
+- **Team pages:** form, rating history, and remaining schedule.
+- **Model info:** metrics, calibration and feature importance.
+
+## Project Structure
+
+```
+nba-game-predictor/
+├── data/
+│   ├── raw/              # Cached API responses (not committed)
+│   └── processed/        # Feature datasets (not committed)
+├── notebooks/            # Exploration and experiments
+├── src/
+│   ├── data/             # Data collection with nba_api
+│   ├── features/         # Feature engineering
+│   ├── models/           # Training, tuning, evaluation
+│   └── simulation/       # Season simulation logic
+├── app/                  # Streamlit app
+├── tests/                # Unit tests (especially for leakage checks)
+├── requirements.txt
+├── .gitignore
+└── README.md
+```
+
+## Getting Started
+
+### Prerequisites
+
+- Python 3.10+
+- Git
+
+### Installation
+
+```bash
+git clone https://github.com/YOUR-USERNAME/nba-game-predictor.git
+cd nba-game-predictor
+ 
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+ 
+pip install -r requirements.txt
+```
+
+### Usage
+
+```bash
+# 1. Download and cache data
+python -m src.data.collect
+ 
+# 2. Build features
+python -m src.features.build
+ 
+# 3. Train and evaluate models
+python -m src.models.train
+ 
+# 4. Launch the app
+streamlit run app/main.py
+```
+
+> The commands above are placeholders and will be finalized as the code is written.
+
+## Roadmap
+
+- [ ] Set up repository and environment
+- [ ] Data collection pipeline with caching
+- [ ] Exploratory data analysis
+- [ ] Feature engineering with leakage tests
+- [ ] Baseline models (home team, Elo)
+- [ ] ML models and hyperparameter tuning
+- [ ] Probability calibration
+- [ ] Final evaluation on the test season
+- [ ] Season simulation engine
+- [ ] Streamlit app
+- [ ] Documentation and deployment
+
+## Team
+
+- **Your Name** ([@your-username](https://github.com/your-username))
+- **Colleague Name** ([@colleague-username](https://github.com/colleague-username))
+
+Contributions are made through branches and Pull Requests.
+
+## Disclaimer
+
+This project is for educational and research purposes only. It is not affiliated with or endorsed by the NBA. Predictions are probabilistic and should not be used as betting or financial advice.
+
+## Acknowledgements
+
+- [`nba_api`](https://github.com/swar/nba_api) by Swar Patel and contributors for access to NBA data.
