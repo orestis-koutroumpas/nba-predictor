@@ -1,5 +1,6 @@
 __pycache__/
 *.pyc
+.pytest_cache/
 .venv/
 
 # LaTeX build artifacts
@@ -18,3 +19,7 @@ report/*.pdf
 .DS_Store
 .vscode/
 .idea/
+
+# Data and trained models (rebuilt locally, never committed)
+data/
+models/
