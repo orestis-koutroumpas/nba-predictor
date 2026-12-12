@@ -1,0 +1,20 @@
+__pycache__/
+*.pyc
+.venv/
+
+# LaTeX build artifacts
+report/*.aux
+report/*.log
+report/*.out
+report/*.toc
+report/*.bbl
+report/*.blg
+report/*.fls
+report/*.fdb_latexmk
+report/*.synctex.gz
+report/*.pdf
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
