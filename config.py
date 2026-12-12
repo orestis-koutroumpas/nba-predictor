@@ -13,6 +13,13 @@ FIGURES_DIR = ROOT / "report" / "figures"
 # --- Reproducibility ---
 RANDOM_SEED = 42
 
+# --- Download ---
+DOWNLOAD_FIRST_SEASON = "2000-01"
+DOWNLOAD_LAST_SEASON = None   # None = current season (CURRENT_SEASON, or worked out from today's date)
+API_SLEEP_SECONDS = 1.5       # pause between calls
+API_TIMEOUT_SECONDS = 60
+API_RETRIES = 3
+
 # --- Season splits (TODO: fill in) ---
 TRAIN_SEASONS = []
 VAL_SEASONS = []
