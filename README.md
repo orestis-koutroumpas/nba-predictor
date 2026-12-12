@@ -182,8 +182,8 @@ To be discussed
 
 ## Team
 
-- [@orestis-koutroumpas](https://github.com/your-username)
-- [@Nikos25K](https://github.com/colleague-username)
+- [@orestis-koutroumpas](https://github.com/orestis-koutroumpas)
+- [@Nikos25K](https://github.com/Nikos25K)
 
 ## Disclaimer
 
