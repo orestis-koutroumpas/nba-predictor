@@ -1,6 +1,5 @@
 # NBA-Predictor
 
-
 # 🏀 NBA Game Predictor
 
 Machine learning models that predict the outcome of NBA regular season games, plus an app that simulates the remainder of the current regular season.
@@ -136,21 +135,7 @@ A web app (planned stack: **Streamlit**) with these views:
 ## Project Structure
 
 ```
-nba-game-predictor/
-├── data/
-│   ├── raw/              # Cached API responses (not committed)
-│   └── processed/        # Feature datasets (not committed)
-├── notebooks/            # Exploration and experiments
-├── src/
-│   ├── data/             # Data collection with nba_api
-│   ├── features/         # Feature engineering
-│   ├── models/           # Training, tuning, evaluation
-│   └── simulation/       # Season simulation logic
-├── app/                  # Streamlit app
-├── tests/                # Unit tests (especially for leakage checks)
-├── requirements.txt
-├── .gitignore
-└── README.md
+To be discussed
 ```
 
 ## Getting Started
@@ -163,8 +148,8 @@ nba-game-predictor/
 ### Installation
 
 ```bash
-git clone https://github.com/YOUR-USERNAME/nba-game-predictor.git
-cd nba-game-predictor
+git clone https://github.com/orestis-koutroumpas/nba-predictor.git
+cd nba-predictor
  
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
@@ -176,16 +161,7 @@ pip install -r requirements.txt
 
 ```bash
 # 1. Download and cache data
-python -m src.data.collect
- 
-# 2. Build features
-python -m src.features.build
- 
-# 3. Train and evaluate models
-python -m src.models.train
- 
-# 4. Launch the app
-streamlit run app/main.py
+To be discussed
 ```
 
 > The commands above are placeholders and will be finalized as the code is written.
@@ -193,7 +169,7 @@ streamlit run app/main.py
 ## Roadmap
 
 - [ ] Set up repository and environment
-- [ ] Data collection pipeline with caching
+- [ ] Data collection pipeline
 - [ ] Exploratory data analysis
 - [ ] Feature engineering with leakage tests
 - [ ] Baseline models (home team, Elo)
@@ -206,10 +182,8 @@ streamlit run app/main.py
 
 ## Team
 
-- **Your Name** ([@your-username](https://github.com/your-username))
-- **Colleague Name** ([@colleague-username](https://github.com/colleague-username))
-
-Contributions are made through branches and Pull Requests.
+- [@orestis-koutroumpas](https://github.com/your-username)
+- [@Nikos25K](https://github.com/colleague-username)
 
 ## Disclaimer
 
