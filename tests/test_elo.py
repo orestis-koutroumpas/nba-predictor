@@ -6,9 +6,11 @@ from src import clean
 from src import elo
 
 
-def game(game_id, date, home, away, home_win, season="2000-01"):
+def game(game_id, date, home, away, home_win, season="2000-01", margin=None, neutral=0):
+    if margin is None:
+        margin = 10 if home_win else -10
     return {"game_id": game_id, "season": season, "game_date": pd.Timestamp(date),
-            "home_team_id": home, "away_team_id": away, "home_win": home_win}
+            "home_team_id": home, "away_team_id": away, "home_win": home_win, "margin": margin, "neutral_site": neutral}
 
 
 def games(*rows):
@@ -31,11 +33,12 @@ def test_home_win_probability_follows_the_formula():
 
 
 def test_ratings_are_taken_from_config(monkeypatch):
+    monkeypatch.setattr(config, "ELO_USE_MARGIN", False)
     monkeypatch.setattr(config, "ELO_K", 32)
     monkeypatch.setattr(config, "ELO_HOME_ADV", 0)
     monkeypatch.setattr(config, "ELO_START", 1000)
     state = elo.EloState()
-    assert (state.k, state.home_adv, state.rating(7)) == (32, 0, 1000)
+    assert (state.k, state.home_adv, state.rating(7), state.use_margin) == (32, 0, 1000, False)
     assert state.home_win_probability(1, 2) == pytest.approx(0.5)
 
 
@@ -43,8 +46,8 @@ def test_every_team_starts_at_1500_and_ratings_are_before_the_game():
     out = elo.add_elo(games(game("g1", "2000-10-31", 1, 2, 1), game("g2", "2000-11-01", 1, 3, 0)))
 
     assert (out.loc[0, "home_elo"], out.loc[0, "away_elo"]) == (1500, 1500)  # first game of both teams
-    # team 1 won at home against an equal team, so it gained K * (1 - p) and team 2 lost the same
-    gain = 20 * (1 - HOME_EDGE)
+    # team 1 won by 10 at home against an equal team: K * multiplier * (1 - p), and team 2 lost the same
+    gain = 20 * (13 ** 0.8 / (7.5 + 0.006 * 100)) * (1 - HOME_EDGE)
     assert out.loc[1, "home_elo"] == pytest.approx(1500 + gain)  # team 1 before its second game
     assert out.loc[1, "away_elo"] == 1500                         # team 3 plays its first game
 
@@ -55,6 +58,67 @@ def test_what_one_team_gains_the_other_loses():
                             game("g3", "2000-11-02", 3, 1, 1)), state)
     assert sum(state.ratings.values()) == pytest.approx(3 * 1500)
     assert out["home_elo"].notna().all() and out["away_elo"].notna().all()
+
+
+def test_without_the_margin_every_win_counts_the_same(monkeypatch):
+    monkeypatch.setattr(config, "ELO_USE_MARGIN", False)
+    close, blowout = elo.EloState(), elo.EloState()
+    close.update(1, 2, 1, margin=1)
+    blowout.update(1, 2, 1, margin=40)
+    assert close.ratings == blowout.ratings
+    assert close.ratings[1] - 1500 == pytest.approx(20 * (1 - HOME_EDGE))
+
+
+def test_a_bigger_win_moves_both_ratings_more():
+    changes = []
+    for margin in [1, 5, 10, 20, 40]:
+        state = elo.EloState()
+        state.update(1, 2, 1, margin=margin)
+        changes.append(state.ratings[1] - 1500)
+        assert state.ratings[2] - 1500 == pytest.approx(-changes[-1])  # the loser loses the same amount
+    assert changes == sorted(changes) and len(set(changes)) == 5
+
+    away = []
+    for margin in [-1, -10, -30]:  # the away team wins by more and more
+        state = elo.EloState()
+        state.update(1, 2, 0, margin=margin)
+        away.append(state.ratings[2] - 1500)
+    assert away == sorted(away) and away[0] > 0
+
+
+def test_the_margin_multiplier_follows_the_formula():
+    state = elo.EloState()
+    assert state.margin_multiplier(10, 0) == pytest.approx(13 ** 0.8 / 7.5)
+    assert state.margin_multiplier(-10, 0) == state.margin_multiplier(10, 0)        # only the size counts
+    assert state.margin_multiplier(10, 200) == pytest.approx(13 ** 0.8 / (7.5 + 1.2))
+    assert state.margin_multiplier(10, 200) < state.margin_multiplier(10, -200)      # a favourite gains less than an underdog
+
+
+def test_a_big_favourite_gains_less_than_an_underdog_for_the_same_margin():
+    favourite, underdog = elo.EloState(), elo.EloState()
+    favourite.ratings = {1: 1700.0, 2: 1300.0}
+    underdog.ratings = {1: 1300.0, 2: 1700.0}
+    favourite.update(1, 2, 1, margin=15)
+    underdog.update(1, 2, 1, margin=15)
+    assert underdog.ratings[1] - 1300 > favourite.ratings[1] - 1700 > 0
+
+
+def test_a_neutral_site_gives_no_home_bonus():
+    state = elo.EloState()
+    assert state.rating_gap(1, 2) == 100 and state.rating_gap(1, 2, neutral=True) == 0
+    assert state.home_win_probability(1, 2, neutral=True) == pytest.approx(0.5)
+
+    home, neutral = elo.EloState(), elo.EloState()
+    home.update(1, 2, 1)
+    neutral.update(1, 2, 1, neutral=True)
+    assert neutral.ratings[1] > home.ratings[1]        # beating an equal team without the bonus is worth more
+
+
+def test_the_neutral_column_is_used_for_the_game():
+    normal = elo.add_elo(games(game("g1", "2000-10-31", 1, 2, 1), game("g2", "2000-11-01", 1, 2, 0)))
+    neutral = elo.add_elo(games(game("g1", "2000-10-31", 1, 2, 1, neutral=1), game("g2", "2000-11-01", 1, 2, 0)))
+    assert normal.loc[0, "home_elo"] == neutral.loc[0, "home_elo"] == 1500   # the same before the first game
+    assert neutral.loc[1, "home_elo"] > normal.loc[1, "home_elo"]            # but not after it
 
 
 def test_an_upset_moves_the_ratings_more_than_an_expected_win():

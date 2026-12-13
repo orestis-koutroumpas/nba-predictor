@@ -8,10 +8,20 @@ For each game:
 
     home win probability = 1 / (1 + 10 ** (-(R_home + 100 - R_away) / 400))
 
-and after the game the winner takes rating points from the loser:
+The +100 is not given to the home team in a neutral-site game (neutral_site = 1).
 
-    R_home += K * (home_win - probability)
-    R_away -= K * (home_win - probability)
+After the game the winner takes rating points from the loser:
+
+    change = K * margin_multiplier * (home_win - probability)
+    R_home += change
+    R_away -= change
+
+The multiplier makes a bigger win move the ratings more:
+
+    margin_multiplier = (|margin| + 3) ** 0.8 / (7.5 + 0.006 * (winner rating - loser rating))
+
+The rating difference in the denominator (the home bonus included) keeps a strong favourite from
+gaining too much by beating a weak team by a lot. With ELO_USE_MARGIN = False the multiplier is 1.
 
 Between two seasons every rating is pulled a quarter of the way back to 1500 (ELO_SEASON_REGRESSION):
 
@@ -43,23 +53,35 @@ class EloState:
     """The current rating of every team. The same object can later drive the season simulation."""
 
     def __init__(self, start: float | None = None, k: float | None = None, home_adv: float | None = None,
-                 regression: float | None = None):
+                 regression: float | None = None, use_margin: bool | None = None):
         self.start = config.ELO_START if start is None else start
         self.k = config.ELO_K if k is None else k
         self.home_adv = config.ELO_HOME_ADV if home_adv is None else home_adv
         self.regression = config.ELO_SEASON_REGRESSION if regression is None else regression
+        self.use_margin = config.ELO_USE_MARGIN if use_margin is None else use_margin
         self.ratings: dict[int, float] = {}
 
     def rating(self, team_id: int) -> float:
         return self.ratings.get(team_id, self.start)
 
-    def home_win_probability(self, home_id: int, away_id: int) -> float:
-        diff = self.rating(home_id) + self.home_adv - self.rating(away_id)
-        return 1 / (1 + 10 ** (-diff / 400))
+    def rating_gap(self, home_id: int, away_id: int, neutral: bool = False) -> float:
+        """Home rating minus away rating, with the home bonus unless the game is on a neutral site."""
+        return self.rating(home_id) - self.rating(away_id) + (0 if neutral else self.home_adv)
 
-    def update(self, home_id: int, away_id: int, home_win: int) -> None:
+    def home_win_probability(self, home_id: int, away_id: int, neutral: bool = False) -> float:
+        return 1 / (1 + 10 ** (-self.rating_gap(home_id, away_id, neutral) / 400))
+
+    def margin_multiplier(self, margin: float, winner_gap: float) -> float:
+        """How much more a win by `margin` points counts. winner_gap: winner rating minus loser rating."""
+        if not self.use_margin:
+            return 1.0
+        return (abs(margin) + 3) ** 0.8 / (7.5 + 0.006 * winner_gap)
+
+    def update(self, home_id: int, away_id: int, home_win: int, margin: float = 1, neutral: bool = False) -> None:
         """Move the ratings after a game. What one team gains the other loses."""
-        change = self.k * (home_win - self.home_win_probability(home_id, away_id))
+        gap = self.rating_gap(home_id, away_id, neutral)
+        multiplier = self.margin_multiplier(margin, gap if home_win else -gap)
+        change = self.k * multiplier * (home_win - self.home_win_probability(home_id, away_id, neutral))
         self.ratings[home_id] = self.rating(home_id) + change
         self.ratings[away_id] = self.rating(away_id) - change
 
@@ -78,10 +100,11 @@ def add_elo(games: pd.DataFrame, state: EloState | None = None) -> pd.DataFrame:
     order = games.sort_values(["game_date", "game_id"]).index
 
     home_elo, away_elo = {}, {}
-    for i, home, away, home_win in zip(order, games.loc[order, "home_team_id"],
-                                       games.loc[order, "away_team_id"], games.loc[order, "home_win"]):
+    ordered = games.loc[order]
+    for i, home, away, home_win, margin, neutral in zip(order, ordered["home_team_id"], ordered["away_team_id"],
+                                                        ordered["home_win"], ordered["margin"], ordered["neutral_site"]):
         home_elo[i], away_elo[i] = state.rating(home), state.rating(away)  # before the game
-        state.update(home, away, home_win)
+        state.update(home, away, home_win, margin, bool(neutral))
 
     games = games.drop(columns=ELO_COLUMNS, errors="ignore").copy()  # copy: one block of columns, no pandas warning
     games["home_elo"] = pd.Series(home_elo)

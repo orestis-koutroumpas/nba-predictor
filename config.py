@@ -31,6 +31,7 @@ CURRENT_SEASON = None
 ELO_START = 1500              # rating of every team at the start of the first season
 ELO_K = 20                    # how much one game moves the ratings
 ELO_HOME_ADV = 100            # rating points added to the home team when computing the win probability
+ELO_USE_MARGIN = True         # a bigger win moves the ratings more (False: every win counts the same)
 ELO_SEASON_REGRESSION = 0.25  # share of the distance to ELO_START that every rating is pulled back before a new season
 
 # --- Rolling features ---
