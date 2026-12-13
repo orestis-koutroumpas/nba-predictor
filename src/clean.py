@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 BOX_STATS = ["FGM", "FGA", "FG3M", "FG3A", "FTM", "FTA", "OREB", "DREB", "REB",
              "AST", "STL", "BLK", "TOV", "PF"]
 
-REQUIRED = ["GAME_ID", "GAME_DATE", "TEAM_ID", "TEAM_ABBREVIATION", "MATCHUP", "WL", "PTS"] + BOX_STATS
+REQUIRED = ["GAME_ID", "GAME_DATE", "TEAM_ID", "TEAM_ABBREVIATION", "MATCHUP", "WL", "MIN", "PTS"] + BOX_STATS
 
 # --- Extra stats from the other downloaded kinds ---
 
@@ -183,7 +183,7 @@ def merge_kinds(games_raw: pd.DataFrame, extras: dict[str, pd.DataFrame], season
 
 
 def mark_home(raw: pd.DataFrame) -> pd.DataFrame:
-    """Add is_home.
+    """Add is_home and neutral_site.
 
     MATCHUP is "BOS vs. NYK" on the home team's row and "NYK @ BOS" on the away team's row.
     Neutral-site games (international games, NBA Cup semifinals) have the same "X @ Y" on both
@@ -193,6 +193,8 @@ def mark_home(raw: pd.DataFrame) -> pd.DataFrame:
     has_vs = raw["MATCHUP"].str.contains(" vs. ", regex=False)
     after_at = raw["MATCHUP"].str.split(" @ ", regex=False).str[1]
     raw["is_home"] = has_vs | (after_at == raw["TEAM_ABBREVIATION"])
+    raw["neutral_site"] = (~raw.groupby("GAME_ID")["MATCHUP"].transform(
+        lambda m: m.str.contains(" vs. ", regex=False).any())).astype(int)
 
     homes = raw.groupby("GAME_ID")["is_home"].sum()
     if (homes != 1).any():
@@ -205,10 +207,10 @@ def to_games(raw: pd.DataFrame) -> pd.DataFrame:
     raw = mark_home(raw)
     extra = [c for c in ALL_EXTRA if c in raw.columns]
     stats = BOX_STATS + extra
-    keep = ["GAME_ID", "TEAM_ID", "TEAM_ABBREVIATION", "PTS"] + stats
+    keep = ["GAME_ID", "TEAM_ID", "TEAM_ABBREVIATION", "PTS", "MIN"] + stats
     rename = lambda side: {c: f"{side}_{c.lower()}" for c in keep if c != "GAME_ID"}
 
-    home = raw.loc[raw["is_home"], keep + ["SEASON_ID", "GAME_DATE"]].rename(columns=rename("home"))
+    home = raw.loc[raw["is_home"], keep + ["SEASON_ID", "GAME_DATE", "neutral_site"]].rename(columns=rename("home"))
     away = raw.loc[~raw["is_home"], keep].rename(columns=rename("away"))
     games = home.merge(away, on="GAME_ID", how="inner", validate="one_to_one")
 
@@ -219,9 +221,13 @@ def to_games(raw: pd.DataFrame) -> pd.DataFrame:
     games["season"] = season_of(games)
     games = games.drop(columns="SEASON_ID")
     games["home_win"] = (games["home_pts"] > games["away_pts"]).astype(int)
+    games["margin"] = games["home_pts"] - games["away_pts"]
+    # team minutes are 240 for regulation (+25 per overtime), give or take rounding of player minutes
+    minutes = games[["home_min", "away_min"]].max(axis=1)
+    games["overtimes"] = ((minutes - 240) / 25).round().clip(lower=0).astype(int)
 
     first = ["game_id", "season", "game_date", "home_team_id", "away_team_id", "home_team", "away_team",
-             "home_pts", "away_pts", "home_win"]
+             "home_pts", "away_pts", "home_win", "margin", "overtimes", "neutral_site"]
     box = [f"{side}_{c.lower()}" for side in ("home", "away") for c in stats]
     return games[first + box].sort_values(["game_date", "game_id"]).reset_index(drop=True)
 
@@ -291,7 +297,8 @@ def clean(raw_dir: Path = config.DATA_RAW, processed_dir: Path = config.DATA_PRO
 
     paths = save_games(games, processed_dir)
     log.info("Saved %d games in %d files in %s (%d columns)", len(games), len(paths), processed_dir, games.shape[1])
-    log.info("Home win rate: %.3f", games["home_win"].mean())
+    log.info("Neutral-site games: %d, overtime games: %d, home win rate: %.3f",
+             games["neutral_site"].sum(), (games["overtimes"] > 0).sum(), games["home_win"].mean())
     return games
 
 

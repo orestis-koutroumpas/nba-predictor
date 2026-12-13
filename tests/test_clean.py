@@ -37,22 +37,25 @@ def raw(*games):
 def test_normal_game_becomes_one_row():
     g = cl.to_games(raw(normal_game())).iloc[0]
     assert (g.home_team, g.away_team) == ("BOS", "NYK")
-    assert (g.home_pts, g.away_pts, g.home_win) == (110, 100, 1)
+    assert (g.home_pts, g.away_pts, g.home_win, g.margin) == (110, 100, 1, 10)
+    assert g.neutral_site == 0 and g.overtimes == 0
     assert g.season == "2024-25"
 
 
-def test_neutral_site_game_still_has_a_home_team():
+def test_neutral_site_game():
     g = cl.to_games(raw(neutral_game())).iloc[0]
     assert (g.home_team, g.away_team) == ("SAS", "IND")
-    assert g.home_win == 0
+    assert g.neutral_site == 1
+    assert g.home_win == 0 and g.margin == -38
+    assert g.overtimes == 1
 
 
 def test_output_columns():
     games = cl.to_games(raw(normal_game(), neutral_game()))
     assert len(games) == 2
-    assert games.columns[:10].tolist() == ["game_id", "season", "game_date", "home_team_id", "away_team_id",
-                                           "home_team", "away_team", "home_pts", "away_pts", "home_win"]
-    assert not {"margin", "overtimes", "neutral_site"} & set(games.columns)  # dropped, they can be derived or are not needed
+    assert games.columns[:13].tolist() == ["game_id", "season", "game_date", "home_team_id", "away_team_id",
+                                           "home_team", "away_team", "home_pts", "away_pts", "home_win",
+                                           "margin", "overtimes", "neutral_site"]
     assert "home_fga" in games and "away_tov" in games
     assert games.isna().sum().sum() == 0
 
@@ -130,7 +133,7 @@ def test_extra_stats_become_home_and_away_columns():
     assert (g.home_off_rating, g.away_off_rating) == (110, 100)
     assert (g.home_blka, g.away_blka) == (5, 5)
     assert "home_opp_pts_fb" not in games and "home_oreb_pct" not in games and "home_pfd" not in games
-    assert games.shape[1] == 10 + 2 * (len(cl.BOX_STATS) + len(cl.ALL_EXTRA))
+    assert games.shape[1] == 13 + 2 * (len(cl.BOX_STATS) + len(cl.ALL_EXTRA))
     assert games.isna().sum().sum() == 0
 
 
