@@ -3,17 +3,18 @@ __pycache__/
 .pytest_cache/
 .venv/
 
-# LaTeX build artifacts
-report/*.aux
-report/*.log
-report/*.out
-report/*.toc
-report/*.bbl
-report/*.blg
-report/*.fls
-report/*.fdb_latexmk
-report/*.synctex.gz
-report/*.pdf
+# Report: ignore everything except the sources and the final PDF
+report/*
+!report/main.tex
+!report/main.pdf
+!report/bibliography.bib
+!report/chapters/
+!report/appendices/
+!report/title/
+
+# LaTeX build files inside the kept folders
+report/**/*.aux
+report/**/*.log
 
 # OS / editor
 .DS_Store

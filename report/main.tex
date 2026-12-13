@@ -1,0 +1,156 @@
+%==============================================================
+%  DOCUMENT CLASS
+%==============================================================
+\documentclass[a4paper, 12pt]{report}
+
+%==============================================================
+%  LANGUAGE AND ENCODING
+%==============================================================
+\usepackage[LGR, T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english, greek]{babel}
+\usepackage{alphabeta}
+\DeclareTextCompositeCommand{\acctonos}{PU}{\textalpha}{\9003\254}
+\DeclareTextCompositeCommand{\acctonos}{PU}{\textepsilon}{\9003\255}
+\DeclareTextCompositeCommand{\acctonos}{PU}{\texteta}{\9003\256}
+\DeclareTextCompositeCommand{\acctonos}{PU}{\textiota}{\9003\257}
+\DeclareTextCompositeCommand{\acctonos}{PU}{\textomicron}{\9003\314}
+\DeclareTextCompositeCommand{\acctonos}{PU}{\textomega}{\9003\316}
+\DeclareTextCommand{\textfinalsigma}{PU}{\9003\302}
+\usepackage{csquotes}
+\usepackage{dirtytalk}
+
+%==============================================================
+%  LINE BREAKING
+%==============================================================
+\usepackage[english, greek]{babel}   % keep as is
+\tolerance=1000
+\emergencystretch=3em
+\hyphenpenalty=50
+
+%==============================================================
+%  PAGE STYLE (headers)
+%==============================================================
+\usepackage{fancyhdr}
+\setlength{\headheight}{15pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\leftmark}
+\fancyhead[R]{\thepage}
+
+%==============================================================
+%  PARAGRAPHS, LISTS, HEADINGS
+%==============================================================
+\usepackage{indentfirst}
+\setlength{\parindent}{2em}
+\setlength{\parskip}{0.5em}
+
+\usepackage{enumitem}
+\setlist{itemsep=0pt, topsep=2pt, parsep=0pt}
+
+\usepackage{titlesec}
+\titleformat{\chapter}[hang]{\normalfont\Huge\bfseries}{\thechapter.}{0.5em}{}
+\titlespacing*{\chapter}{0pt}{-20pt}{10pt}   % left, before, after
+
+%==============================================================
+%  MATH
+%==============================================================
+\usepackage{amsmath}
+
+%==============================================================
+%  FIGURES AND TABLES
+%==============================================================
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage{subcaption}
+
+%==============================================================
+%  SOURCE CODE
+%==============================================================
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{upquote}
+
+\lstdefinestyle{pythonstyle}{
+    language=Python,
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue}\bfseries,
+    commentstyle=\color{gray}\itshape,
+    stringstyle=\color{red!60!black},
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    numbersep=8pt,
+    frame=single,
+    breaklines=true,
+    breakatwhitespace=true,
+    showstringspaces=false,
+    tabsize=4,
+    captionpos=b
+}
+\lstset{style=pythonstyle}
+
+%==============================================================
+%  BIBLIOGRAPHY
+%==============================================================
+\usepackage[backend=biber, style=numeric, sorting=none]{biblatex}
+\addbibresource{bibliography.bib}
+\renewcommand*{\mkbibbrackets}[1]{%
+    \foreignlanguage{english}{[}#1\foreignlanguage{english}{]}}
+\DeclareFieldFormat{labelnumberwidth}{\foreignlanguage{english}{[#1]}}
+
+%==============================================================
+%  HYPERLINKS (load late)
+%==============================================================
+\usepackage[unicode, hidelinks]{hyperref}
+
+%==============================================================
+%  DOCUMENT DETAILS
+%==============================================================
+\title{Πρόβλεψη Αποτελεσμάτων Αγώνων \textlatin{NBA}}
+
+% One line per student: name and student ID (ΑΜ)
+\author{%
+    Ορέστης Κουτρουμπάς \quad (\textbf{ΑΜ:} ΜΤΝ2616)\\[0.3cm]
+    Νίκος Κυριακάκος \quad (\textbf{ΑΜ:} ΜΤΝXXXX)%
+}
+%==============================================================
+\begin{document}
+%==============================================================
+
+    % ---------- Title page ----------
+    \input{title/title.tex}
+
+    \selectlanguage{english}
+
+    % ---------- Names of document parts ----------
+    \renewcommand{\contentsname}{Περιεχόμενα}
+    \renewcommand{\listfigurename}{Λίστα Σχημάτων}
+    \renewcommand{\listtablename}{Λίστα Πινάκων}
+    \renewcommand{\chaptername}{Κεφάλαιο}
+    \renewcommand{\appendixname}{Παράρτημα}
+    \renewcommand{\bibname}{Βιβλιογραφία}
+    \renewcommand{\figurename}{Σχήμα}
+    \renewcommand{\tablename}{Πίνακας}
+    \renewcommand{\lstlistingname}{Κώδικας}
+    \renewcommand{\lstlistlistingname}{Λίστα Κωδίκων}
+
+    % ---------- Front matter ----------
+    \pagenumbering{roman}
+    \tableofcontents
+    \listoffigures
+    % \listoftables
+    % \lstlistoflistings
+    \newpage
+
+    % ---------- Main matter ----------
+    \pagenumbering{arabic}
+    \include{chapters/introduction}
+
+    % ---------- Appendices (disabled) ----------
+    \appendix
+    \include{appendices/Appendix}
+
+    % ---------- Bibliography ----------
+    \printbibliography[heading=bibintoc]
+
+\end{document}
