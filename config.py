@@ -16,6 +16,7 @@ RANDOM_SEED = 42
 # --- Download ---
 DOWNLOAD_FIRST_SEASON = "2000-01"
 DOWNLOAD_LAST_SEASON = None   # None = current season (CURRENT_SEASON, or worked out from today's date)
+DOWNLOAD_KINDS = ["games", "base", "advanced", "misc", "scoring", "four_factors"]  # see src/download.py
 API_SLEEP_SECONDS = 1.5       # pause between calls
 API_TIMEOUT_SECONDS = 60
 API_RETRIES = 3
