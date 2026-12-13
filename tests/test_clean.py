@@ -104,7 +104,6 @@ def with_extras(df, season_id="22024"):
     for c in cl.ALL_EXTRA:
         df[c] = 0.5
     df["BLKA"] = 5
-    df["PFD"] = 20 + df["TEAM_ID"]
     df["POSS"] = 100
     df["OFF_RATING"] = df["PTS"].astype(float)  # 100 * PTS / POSS
     df["DEF_RATING"] = 100.0
@@ -120,10 +119,11 @@ def kind_frames(raw_df):
 
 
 def test_extra_columns_are_chosen_as_planned():
-    assert len(cl.ALL_EXTRA) == 33 == len(set(cl.ALL_EXTRA))
+    assert len(cl.ALL_EXTRA) == 32 == len(set(cl.ALL_EXTRA))
     assert not set(cl.ALL_EXTRA) & set(dl.EXPECTED_COLUMNS)  # nothing is added twice
     assert not any(c.startswith("OPP_") or c in cl.DROPPED_STATS for c in cl.ALL_EXTRA)
-    assert {"POSS", "OFF_RATING", "PTS_FB", "PCT_FGA_3PT", "BLKA", "PFD"} <= set(cl.ALL_EXTRA)
+    assert {"POSS", "OFF_RATING", "PTS_FB", "PCT_FGA_3PT", "BLKA"} <= set(cl.ALL_EXTRA)
+    assert "PFD" not in cl.ALL_EXTRA  # fouls drawn are dropped
 
 
 def test_extra_stats_become_home_and_away_columns():
@@ -131,8 +131,8 @@ def test_extra_stats_become_home_and_away_columns():
     g = games.iloc[0]
     assert (g.home_poss, g.away_poss) == (100, 100)
     assert (g.home_off_rating, g.away_off_rating) == (110, 100)
-    assert (g.home_pfd, g.away_pfd) == (21, 22)  # BOS is team 1, NYK is team 2
-    assert "home_opp_pts_fb" not in games and "home_oreb_pct" not in games
+    assert (g.home_blka, g.away_blka) == (5, 5)
+    assert "home_opp_pts_fb" not in games and "home_oreb_pct" not in games and "home_pfd" not in games
     assert games.shape[1] == 13 + 2 * (len(cl.BOX_STATS) + len(cl.ALL_EXTRA))
     assert games.isna().sum().sum() == 0
 
@@ -158,22 +158,12 @@ def test_merge_fails_when_kinds_do_not_match(break_it, message):
         cl.merge_kinds(games_raw, extras, "2024-25")
 
 
-def test_untracked_fouls_drawn_become_missing():
-    early = with_extras(raw(normal_game()), season_id="22002")   # 2002-03
-    late = with_extras(raw(normal_game()), season_id="22005")    # 2005-06
-
-    assert cl.blank_untracked(early)["PFD"].isna().all()
-    assert cl.blank_untracked(late)["PFD"].notna().all()
-    assert cl.check_raw(cl.blank_untracked(early)) == []
-    assert cl.check_raw(cl.blank_untracked(late)) == []
-
-
-def test_other_missing_values_still_fail():
-    late = with_extras(raw(normal_game()), season_id="22005")
-    assert any("missing values in PFD" in p for p in cl.check_raw(late.assign(PFD=np.nan)))
-    assert any("missing values in POSS" in p for p in cl.check_raw(late.assign(POSS=np.nan)))
-    assert any("missing values in POSS" in p
-               for p in cl.check_raw(cl.blank_untracked(with_extras(raw(normal_game()), season_id="22002").assign(POSS=np.nan))))
+def test_missing_extra_values_fail_in_every_season():
+    for season_id in ["22002", "22024"]:  # also in the early seasons
+        good = with_extras(raw(normal_game()), season_id=season_id)
+        assert cl.check_raw(good) == []
+        for col in ["POSS", "BLKA", "PTS_FB", "PCT_FGA_3PT"]:
+            assert any(f"missing values in {col}" in p for p in cl.check_raw(good.assign(**{col: np.nan})))
 
 
 @pytest.mark.parametrize("break_it, message", [

@@ -26,8 +26,10 @@ REQUIRED = ["GAME_ID", "GAME_DATE", "TEAM_ID", "TEAM_ABBREVIATION", "MATCHUP", "
 # --- Extra stats from the other downloaded kinds ---
 
 EXTRA_KINDS = ["base", "advanced", "misc", "scoring"]  # four_factors is not used: it repeats advanced
-# rebound percentages are missing in 13-32% of the rows until 2016-17 and can be recomputed from the box score
-DROPPED_STATS = {"OREB_PCT", "DREB_PCT", "REB_PCT"}
+# not used:
+#  - the rebound percentages are missing in 13-32% of the rows until 2016-17 and can be recomputed from the box score
+#  - fouls drawn (PFD) were not tracked before 2005-06: the API returns (almost) only zeros for those seasons
+DROPPED_STATS = {"OREB_PCT", "DREB_PCT", "REB_PCT", "PFD"}
 
 
 def extra_stats(kind: str) -> list[str]:
@@ -38,9 +40,6 @@ def extra_stats(kind: str) -> list[str]:
 EXTRA_STATS = {kind: extra_stats(kind) for kind in EXTRA_KINDS}
 ALL_EXTRA = [c for kind in EXTRA_KINDS for c in EXTRA_STATS[kind]]
 MISC_POINTS = ["PTS_OFF_TOV", "PTS_2ND_CHANCE", "PTS_FB", "PTS_PAINT"]
-
-# fouls drawn (PFD) were not tracked before 2005-06: the API returns (almost) only zeros for these seasons
-PFD_UNTRACKED_SEASONS = {season_label(year) for year in range(2000, 2005)}
 
 # shortened seasons: games per team
 GAMES_PER_TEAM = {"1998-99": 50, "2011-12": 66, "2020-21": 72}
@@ -63,10 +62,7 @@ def check_raw(raw: pd.DataFrame) -> list[str]:
     problems = []
     extra = [c for c in ALL_EXTRA if c in raw.columns]
 
-    missing = raw[REQUIRED + extra].isna()
-    if "PFD" in extra:  # the only column that is allowed to be missing, and only in the untracked seasons
-        missing["PFD"] &= ~season_of(raw).isin(PFD_UNTRACKED_SEASONS)
-    missing = missing.sum()
+    missing = raw[REQUIRED + extra].isna().sum()
     for col, n in missing[missing > 0].items():
         problems.append(f"{n} missing values in {col}")
 
@@ -186,16 +182,6 @@ def merge_kinds(games_raw: pd.DataFrame, extras: dict[str, pd.DataFrame], season
     return merged
 
 
-def blank_untracked(raw: pd.DataFrame) -> pd.DataFrame:
-    """Fouls drawn are zeros, not real values, before 2005-06: make them missing."""
-    if "PFD" not in raw.columns:
-        return raw
-    raw = raw.copy()
-    untracked = season_of(raw).isin(PFD_UNTRACKED_SEASONS)
-    raw["PFD"] = raw["PFD"].mask(untracked).astype("Int64")
-    return raw
-
-
 def mark_home(raw: pd.DataFrame) -> pd.DataFrame:
     """Add is_home and neutral_site.
 
@@ -300,7 +286,7 @@ def clean(raw_dir: Path = config.DATA_RAW, processed_dir: Path = config.DATA_PRO
                 raise FileNotFoundError(f"No {kind} data for {season} in {raw_dir}, run `python -m src.download` first")
             extras[kind] = load_raw(season, raw_dir, kind)
         parts.append(merge_kinds(load_raw(season, raw_dir), extras, season))
-    raw = blank_untracked(pd.concat(parts, ignore_index=True))
+    raw = pd.concat(parts, ignore_index=True)
     log.info("Loaded %d team rows from %d seasons (%s to %s)", len(raw), len(seasons), seasons[0], seasons[-1])
 
     fail_if(check_raw(raw), "raw data")
