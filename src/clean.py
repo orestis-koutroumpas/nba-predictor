@@ -1,7 +1,8 @@
-"""Turn the raw team game logs (two rows per game) into one row per game.
+"""Turn the raw team game logs (two rows per game) into one row per game, one file per season.
 
-Reads every data/raw/games_<season>.csv, pairs the two team rows of each game into
-home/away columns, checks the data and writes data/processed/games.csv.
+For every season it reads data/raw/<kind>_<season>.csv for the kinds games, base, advanced, misc
+and scoring, joins them on game and team, pairs the two team rows of each game into home/away
+columns, checks the data and writes data/processed/games_<season>.csv.
 
 Usage (from the repo root):
     python -m src.clean
@@ -12,7 +13,7 @@ from pathlib import Path
 import pandas as pd
 
 import config
-from src.download import current_season, load_raw, season_label, season_start_year
+from src.download import TEAM_LOG_KINDS, current_season, load_raw, raw_path, season_label, season_start_year
 
 log = logging.getLogger(__name__)
 
@@ -22,6 +23,25 @@ BOX_STATS = ["FGM", "FGA", "FG3M", "FG3A", "FTM", "FTA", "OREB", "DREB", "REB",
 
 REQUIRED = ["GAME_ID", "GAME_DATE", "TEAM_ID", "TEAM_ABBREVIATION", "MATCHUP", "WL", "MIN", "PTS"] + BOX_STATS
 
+# --- Extra stats from the other downloaded kinds ---
+
+EXTRA_KINDS = ["base", "advanced", "misc", "scoring"]  # four_factors is not used: it repeats advanced
+# rebound percentages are missing in 13-32% of the rows until 2016-17 and can be recomputed from the box score
+DROPPED_STATS = {"OREB_PCT", "DREB_PCT", "REB_PCT"}
+
+
+def extra_stats(kind: str) -> list[str]:
+    """The columns of a kind that go into the cleaned games. OPP_* is a team's own value of the other team."""
+    return [c for c in TEAM_LOG_KINDS[kind]["stats"] if not c.startswith("OPP_") and c not in DROPPED_STATS]
+
+
+EXTRA_STATS = {kind: extra_stats(kind) for kind in EXTRA_KINDS}
+ALL_EXTRA = [c for kind in EXTRA_KINDS for c in EXTRA_STATS[kind]]
+MISC_POINTS = ["PTS_OFF_TOV", "PTS_2ND_CHANCE", "PTS_FB", "PTS_PAINT"]
+
+# fouls drawn (PFD) were not tracked before 2005-06: the API returns (almost) only zeros for these seasons
+PFD_UNTRACKED_SEASONS = {season_label(year) for year in range(2000, 2005)}
+
 # shortened seasons: games per team
 GAMES_PER_TEAM = {"1998-99": 50, "2011-12": 66, "2020-21": 72}
 # seasons where games were not played at all
@@ -30,7 +50,10 @@ KNOWN_GAME_COUNTS = {
     "2019-20": 1059,  # season suspended (COVID), finished in the bubble with fewer games
 }
 
-OUTPUT = config.DATA_PROCESSED / "games.csv"
+
+def season_of(raw: pd.DataFrame) -> pd.Series:
+    """SEASON_ID is "2" + start year for the regular season, e.g. "22024" -> "2024-25"."""
+    return raw["SEASON_ID"].str[1:].astype(int).map(season_label)
 
 
 # --- Checks ---
@@ -38,8 +61,12 @@ OUTPUT = config.DATA_PROCESSED / "games.csv"
 def check_raw(raw: pd.DataFrame) -> list[str]:
     """Problems in the raw team rows. Empty list = all good."""
     problems = []
+    extra = [c for c in ALL_EXTRA if c in raw.columns]
 
-    missing = raw[REQUIRED].isna().sum()
+    missing = raw[REQUIRED + extra].isna()
+    if "PFD" in extra:  # the only column that is allowed to be missing, and only in the untracked seasons
+        missing["PFD"] &= ~season_of(raw).isin(PFD_UNTRACKED_SEASONS)
+    missing = missing.sum()
     for col, n in missing[missing > 0].items():
         problems.append(f"{n} missing values in {col}")
 
@@ -69,11 +96,30 @@ def check_raw(raw: pd.DataFrame) -> list[str]:
         "FG3M <= FGM": raw["FG3M"] <= raw["FGM"],
         "FTM <= FTA": raw["FTM"] <= raw["FTA"],
     }
+    # the extra stats: points by type are part of the points, shares are between 0 and 1
+    misc = [c for c in MISC_POINTS if c in extra]
+    if misc:
+        rules["misc points <= PTS"] = raw[misc].le(raw["PTS"], axis=0).all(axis=1)
+    shares = [c for c in extra if c.startswith("PCT_")]
+    if shares:
+        rules["PCT_* between 0 and 1"] = ((raw[shares] >= -1e-6) & (raw[shares] <= 1 + 1e-6)).all(axis=1)
     for rule, ok in rules.items():
         if not ok.all():
             problems.append(f"{(~ok).sum()} rows break {rule}, e.g. game {raw.loc[~ok, 'GAME_ID'].iloc[0]}")
 
     return problems
+
+
+def rating_warnings(raw: pd.DataFrame, tolerance: float = 1.5) -> list[str]:
+    """OFF_RATING should be about 100 * PTS / POSS. A few rows differ in the source data, so this only warns."""
+    if not {"OFF_RATING", "POSS"} <= set(raw.columns):
+        return []
+    diff = (100 * raw["PTS"] / raw["POSS"] - raw["OFF_RATING"]).abs()
+    bad = raw[diff > tolerance]
+    if bad.empty:
+        return []
+    return [f"{len(bad)} team rows where OFF_RATING is more than {tolerance} away from 100 * PTS / POSS, "
+            f"e.g. game {bad['GAME_ID'].iloc[0]}"]
 
 
 def expected_games(season: str, n_teams: int) -> int:
@@ -116,6 +162,40 @@ def fail_if(problems: list[str], what: str) -> None:
 
 # --- Cleaning ---
 
+def merge_kinds(games_raw: pd.DataFrame, extras: dict[str, pd.DataFrame], season: str) -> pd.DataFrame:
+    """Add the extra stats of one season to the team rows. Every kind must cover exactly the same team rows."""
+    keys = ["GAME_ID", "TEAM_ID"]
+    have = set(zip(games_raw["GAME_ID"], games_raw["TEAM_ID"]))
+
+    problems = []
+    for kind, df in extras.items():
+        if df.duplicated(keys).any():
+            problems.append(f"{season} {kind}: duplicate team rows")
+        got = set(zip(df["GAME_ID"], df["TEAM_ID"]))
+        if got != have:
+            problems.append(f"{season} {kind}: {len(have - got)} team rows missing and {len(got - have)} "
+                            f"not in the games file")
+        absent = [c for c in EXTRA_STATS[kind] if c not in df.columns]
+        if absent:
+            problems.append(f"{season} {kind}: missing columns {absent}")
+    fail_if(problems, "the extra stats")
+
+    merged = games_raw
+    for kind, df in extras.items():
+        merged = merged.merge(df[keys + EXTRA_STATS[kind]], on=keys, how="left", validate="one_to_one")
+    return merged
+
+
+def blank_untracked(raw: pd.DataFrame) -> pd.DataFrame:
+    """Fouls drawn are zeros, not real values, before 2005-06: make them missing."""
+    if "PFD" not in raw.columns:
+        return raw
+    raw = raw.copy()
+    untracked = season_of(raw).isin(PFD_UNTRACKED_SEASONS)
+    raw["PFD"] = raw["PFD"].mask(untracked).astype("Int64")
+    return raw
+
+
 def mark_home(raw: pd.DataFrame) -> pd.DataFrame:
     """Add is_home and neutral_site.
 
@@ -139,7 +219,9 @@ def mark_home(raw: pd.DataFrame) -> pd.DataFrame:
 def to_games(raw: pd.DataFrame) -> pd.DataFrame:
     """Pair the two team rows of every game into one row with home_* and away_* columns."""
     raw = mark_home(raw)
-    keep = ["GAME_ID", "TEAM_ID", "TEAM_ABBREVIATION", "PTS", "MIN"] + BOX_STATS
+    extra = [c for c in ALL_EXTRA if c in raw.columns]
+    stats = BOX_STATS + extra
+    keep = ["GAME_ID", "TEAM_ID", "TEAM_ABBREVIATION", "PTS", "MIN"] + stats
     rename = lambda side: {c: f"{side}_{c.lower()}" for c in keep if c != "GAME_ID"}
 
     home = raw.loc[raw["is_home"], keep + ["SEASON_ID", "GAME_DATE", "neutral_site"]].rename(columns=rename("home"))
@@ -150,8 +232,8 @@ def to_games(raw: pd.DataFrame) -> pd.DataFrame:
         "GAME_ID": "game_id", "GAME_DATE": "game_date",
         "home_team_abbreviation": "home_team", "away_team_abbreviation": "away_team",
     })
-    # SEASON_ID is "2" + start year for the regular season, e.g. "22024" -> "2024-25"
-    games["season"] = games.pop("SEASON_ID").str[1:].astype(int).map(season_label)
+    games["season"] = season_of(games)
+    games = games.drop(columns="SEASON_ID")
     games["home_win"] = (games["home_pts"] > games["away_pts"]).astype(int)
     games["margin"] = games["home_pts"] - games["away_pts"]
     # team minutes are 240 for regulation (+25 per overtime), give or take rounding of player minutes
@@ -160,7 +242,7 @@ def to_games(raw: pd.DataFrame) -> pd.DataFrame:
 
     first = ["game_id", "season", "game_date", "home_team_id", "away_team_id", "home_team", "away_team",
              "home_pts", "away_pts", "home_win", "margin", "overtimes", "neutral_site"]
-    box = [f"{side}_{c.lower()}" for side in ("home", "away") for c in BOX_STATS]
+    box = [f"{side}_{c.lower()}" for side in ("home", "away") for c in stats]
     return games[first + box].sort_values(["game_date", "game_id"]).reset_index(drop=True)
 
 
@@ -169,31 +251,69 @@ def cached_seasons(raw_dir: Path = config.DATA_RAW) -> list[str]:
     return sorted(seasons, key=season_start_year)
 
 
-def clean(raw_dir: Path = config.DATA_RAW, output: Path = OUTPUT) -> pd.DataFrame:
+# --- Output: one file per season ---
+
+def processed_path(season: str, processed_dir: Path = config.DATA_PROCESSED) -> Path:
+    return processed_dir / f"games_{season}.csv"
+
+
+def save_games(games: pd.DataFrame, processed_dir: Path = config.DATA_PROCESSED) -> list[Path]:
+    """Write data/processed/games_<season>.csv for every season, through a temp file."""
+    processed_dir.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for season, season_games in games.groupby("season"):
+        path = processed_path(season, processed_dir)
+        tmp = path.with_suffix(".csv.tmp")
+        season_games.to_csv(tmp, index=False)
+        tmp.replace(path)
+        paths.append(path)
+    return paths
+
+
+def load_games(seasons: str | list[str] | None = None, processed_dir: Path = config.DATA_PROCESSED) -> pd.DataFrame:
+    """Read the cleaned games of one season, a list of seasons, or all of them (default), oldest first.
+
+    game_id stays text and game_date becomes a date.
+    """
+    if isinstance(seasons, str):
+        seasons = [seasons]
+    if seasons is None:
+        seasons = sorted((p.stem.removeprefix("games_") for p in processed_dir.glob("games_*.csv")),
+                         key=season_start_year)
+    if not seasons:
+        raise FileNotFoundError(f"No cleaned seasons in {processed_dir}, run `python -m src.clean` first")
+    frames = [pd.read_csv(processed_path(s, processed_dir), dtype={"game_id": str, "season": str},
+                          parse_dates=["game_date"]) for s in seasons]
+    return pd.concat(frames, ignore_index=True).sort_values(["game_date", "game_id"]).reset_index(drop=True)
+
+
+def clean(raw_dir: Path = config.DATA_RAW, processed_dir: Path = config.DATA_PROCESSED) -> pd.DataFrame:
     seasons = cached_seasons(raw_dir)
     if not seasons:
         raise FileNotFoundError(f"No raw seasons in {raw_dir}, run `python -m src.download` first")
-    raw = pd.concat([load_raw(s, raw_dir) for s in seasons], ignore_index=True)
+
+    parts = []
+    for season in seasons:
+        extras = {}
+        for kind in EXTRA_KINDS:
+            if not raw_path(season, raw_dir, kind).exists():
+                raise FileNotFoundError(f"No {kind} data for {season} in {raw_dir}, run `python -m src.download` first")
+            extras[kind] = load_raw(season, raw_dir, kind)
+        parts.append(merge_kinds(load_raw(season, raw_dir), extras, season))
+    raw = blank_untracked(pd.concat(parts, ignore_index=True))
     log.info("Loaded %d team rows from %d seasons (%s to %s)", len(raw), len(seasons), seasons[0], seasons[-1])
 
     fail_if(check_raw(raw), "raw data")
+    for warning in rating_warnings(raw):
+        log.warning(warning)
     games = to_games(raw)
     fail_if(check_games(games, config.CURRENT_SEASON or current_season()), "cleaned games")
 
-    output.parent.mkdir(parents=True, exist_ok=True)
-    tmp = output.with_suffix(".csv.tmp")
-    games.to_csv(tmp, index=False)
-    tmp.replace(output)
-
-    log.info("Saved %d games to %s", len(games), output)
+    paths = save_games(games, processed_dir)
+    log.info("Saved %d games in %d files in %s (%d columns)", len(games), len(paths), processed_dir, games.shape[1])
     log.info("Neutral-site games: %d, overtime games: %d, home win rate: %.3f",
              games["neutral_site"].sum(), (games["overtimes"] > 0).sum(), games["home_win"].mean())
     return games
-
-
-def load_games(path: Path = OUTPUT) -> pd.DataFrame:
-    """Read the cleaned games table (game_id stays text, game_date becomes a date)."""
-    return pd.read_csv(path, dtype={"game_id": str, "season": str}, parse_dates=["game_date"])
 
 
 def main() -> None:
