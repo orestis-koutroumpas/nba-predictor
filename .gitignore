@@ -11,6 +11,7 @@ report/*
 !report/chapters/
 !report/appendices/
 !report/title/
+!report/figures/
 
 # LaTeX build files inside the kept folders
 report/**/*.aux
