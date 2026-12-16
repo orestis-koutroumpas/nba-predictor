@@ -21,11 +21,33 @@ API_SLEEP_SECONDS = 1.5       # pause between calls
 API_TIMEOUT_SECONDS = 60
 API_RETRIES = 3
 
-# --- Season splits (TODO: fill in) ---
-TRAIN_SEASONS = []
-VAL_SEASONS = []
-TEST_SEASON = None
-CURRENT_SEASON = None
+# --- Season splits (by time; season strings like "2005-06") ---
+TRAIN_SEASONS = [
+    "2005-06", 
+    "2006-07",
+    "2007-08",
+    "2008-09",
+    "2009-10",
+    "2010-11",
+    "2011-12",
+    "2012-13",
+    "2013-14",
+    "2014-15",
+    "2015-16",
+    "2016-17",
+    "2017-18",
+    "2018-19",
+    "2019-20",
+    "2020-21",
+    "2021-22",
+    "2022-23"
+]
+VAL_SEASONS = [
+    "2023-24",
+    "2024-25"
+]
+TEST_SEASON = "2025-26"
+CURRENT_SEASON = "2026-27"
 
 # --- Elo ---
 ELO_START = 1500              # rating of every team at the start of the first season
