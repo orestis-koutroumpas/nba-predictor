@@ -38,5 +38,9 @@ ELO_SEASON_REGRESSION = 0.25  # share of the distance to ELO_START that every ra
 ROLLING_WINDOWS = [5, 10, 20]
 MIN_GAMES_IN_WINDOW = None
 
+# --- Features ---
+WARMUP_SEASONS = ["2000-01", "2001-02", "2002-03", "2003-04", "2004-05"]  # left out of features.csv
+FEATURE_FILL_REGRESSION = 0.25  # empty windows at a season opener: last season's value, this share pulled to the league average
+
 # --- Simulation ---
 N_SIMULATIONS = None
