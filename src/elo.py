@@ -49,6 +49,11 @@ log = logging.getLogger(__name__)
 ELO_COLUMNS = ["home_elo", "away_elo"]
 
 
+def win_probability(rating_gap):
+    """Home win probability for a rating gap (home minus away, home bonus included). Also works on a column."""
+    return 1 / (1 + 10 ** (-rating_gap / 400))
+
+
 class EloState:
     """The current rating of every team. The same object can later drive the season simulation."""
 
@@ -69,7 +74,7 @@ class EloState:
         return self.rating(home_id) - self.rating(away_id) + (0 if neutral else self.home_adv)
 
     def home_win_probability(self, home_id: int, away_id: int, neutral: bool = False) -> float:
-        return 1 / (1 + 10 ** (-self.rating_gap(home_id, away_id, neutral) / 400))
+        return win_probability(self.rating_gap(home_id, away_id, neutral))
 
     def margin_multiplier(self, margin: float, winner_gap: float) -> float:
         """How much more a win by `margin` points counts. winner_gap: winner rating minus loser rating."""
