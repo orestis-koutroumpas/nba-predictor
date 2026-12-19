@@ -241,7 +241,13 @@ def add_rolling(games: pd.DataFrame, state: TeamState | None = None) -> pd.DataF
 def rolling_seasons(processed_dir: Path = config.DATA_PROCESSED) -> pd.DataFrame:
     """Calculate the rolling columns for all cleaned seasons and write them into the season files."""
     seasons = cleaned_seasons(processed_dir)
-    games = add_rolling(load_games(seasons, processed_dir))
+    state = TeamState()  # one state for all seasons, so each season knows the one before
+    parts = []
+    for season in seasons:
+        parts.append(add_rolling(load_games(season, processed_dir), state))
+        teams = set(parts[-1]["home_team_id"]) | set(parts[-1]["away_team_id"])
+        log.info("%s: %d games, %d teams", season, len(parts[-1]), len(teams))
+    games = pd.concat(parts, ignore_index=True)
     save_games(games, processed_dir)
     log.info("%d games, %d seasons: added %d rolling columns", len(games), len(seasons),
              len(rolling_columns() + H2H_COLUMNS))
