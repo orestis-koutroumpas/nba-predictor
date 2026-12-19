@@ -65,7 +65,7 @@ Planned feature groups:
 - **Recent form:** rolling averages over the last N games (e.g. 5, 10, 20).
 - **Context:** home/away, days of rest, back-to-back games, games played in the last 7 days.
 - **Strength ratings:** Elo rating (or similar) updated after every game.
-- **Matchup features:** differences between home and away team stats, head-to-head history.
+- **Matchup features:** differences between home and away team stats, head-to-head record over the current and previous season.
 - **Early-season handling:** blending previous-season ratings with current-season stats when few games have been played.
 - **Later additions (optional):** player availability/injuries, travel distance, roster changes.
 

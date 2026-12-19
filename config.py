@@ -58,6 +58,7 @@ ELO_SEASON_REGRESSION = 0.25  # share of the distance to ELO_START that every ra
 
 # --- Rolling features ---
 ROLLING_WINDOWS = [5, 10, 20]
+H2H_SEASONS = 2               # head-to-head looks at the current season and the one before
 MIN_GAMES_IN_WINDOW = None
 
 # --- Features ---

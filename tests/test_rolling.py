@@ -102,3 +102,39 @@ def test_team_that_skipped_a_season_has_no_previous_season(season_games):
     later = game("20", "2026-10-21", "2026-27", BOS, NYK, 100, 90)  # 2025-26 not played
     out = rl.add_rolling(pd.concat([season_games, pd.DataFrame([later])], ignore_index=True))
     assert np.isnan(bos(out, "20")["win_pct_prev"])
+
+
+def h2h(out, gid):
+    r = out.set_index("game_id").loc[gid]
+    return r["h2h_games"], r["h2h_win_pct"], r["h2h_margin"]
+
+
+def test_head_to_head_uses_earlier_meetings_from_the_home_side(season_games):
+    out = rl.add_rolling(season_games)
+    assert h2h(out, "01") == (0, 0.5, 0.0)                    # never met: an even record
+    # BOS-NYK: 01 BOS won by 10 at home; 04 is in New York, so seen from NYK it is a loss by 10
+    assert h2h(out, "04") == (1, 0.0, -10.0)
+    # before 05 (in Boston): BOS won 01 by 10 and 04 by 17
+    assert h2h(out, "05") == (2, 1.0, pytest.approx(13.5))
+
+
+def test_head_to_head_looks_back_one_season_only(season_games):
+    later = [game("10", "2025-10-21", "2025-26", BOS, NYK, 100, 90),
+             game("20", "2026-10-21", "2026-27", BOS, NYK, 100, 90),
+             game("30", "2028-10-21", "2028-29", BOS, NYK, 100, 90)]
+    out = rl.add_rolling(pd.concat([season_games, pd.DataFrame(later)], ignore_index=True))
+    assert h2h(out, "10")[0] == 3                              # the three meetings of 2024-25
+    assert h2h(out, "20") == (1, 1.0, 10.0)                    # only 2025-26, 2024-25 is too old
+    assert h2h(out, "30") == (0, 0.5, 0.0)                     # nothing in 2027-28 or 2028-29
+
+
+def test_head_to_head_never_uses_the_game_itself(season_games):
+    changed = season_games.copy()
+    changed.loc[4, ["home_pts", "away_pts", "home_win"]] = [150, 60, 1]  # the last BOS-NYK game
+    pd.testing.assert_frame_equal(rl.add_rolling(season_games)[rl.H2H_COLUMNS],
+                                  rl.add_rolling(changed)[rl.H2H_COLUMNS])
+
+
+def test_calculating_twice_replaces_the_columns(season_games):
+    once = rl.add_rolling(season_games)
+    pd.testing.assert_frame_equal(rl.add_rolling(once), once)

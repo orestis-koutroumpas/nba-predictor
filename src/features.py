@@ -37,7 +37,7 @@ ELO_DERIVED = ["elo_diff", "elo_win_prob"]
 
 def feature_columns() -> list[str]:
     """The model inputs, in order. Training and prediction use exactly this list."""
-    return (GAME_COLUMNS + ELO_DERIVED + rolling.rolling_columns()
+    return (GAME_COLUMNS + ELO_DERIVED + rolling.H2H_COLUMNS + rolling.rolling_columns()
             + [f"diff_{c}" for c in rolling.team_columns()])
 
 
@@ -74,7 +74,7 @@ def build_features(games: pd.DataFrame, averages: pd.DataFrame) -> pd.DataFrame:
     `averages` comes from league_averages() on the full history. home_win is added when the games
     have it (a game that is still to be played does not).
     """
-    needed = IDENTITY + GAME_COLUMNS + rolling.rolling_columns()
+    needed = IDENTITY + GAME_COLUMNS + rolling.H2H_COLUMNS + rolling.rolling_columns()
     missing = [c for c in needed if c not in games.columns]
     if missing:
         raise ValueError(f"Columns are missing, run `python -m src.elo` and `python -m src.rolling` first: {missing[:5]}")
