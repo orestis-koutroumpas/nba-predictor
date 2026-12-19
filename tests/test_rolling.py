@@ -138,3 +138,17 @@ def test_head_to_head_never_uses_the_game_itself(season_games):
 def test_calculating_twice_replaces_the_columns(season_games):
     once = rl.add_rolling(season_games)
     pd.testing.assert_frame_equal(rl.add_rolling(once), once)
+
+
+def test_streak_counts_the_results_in_a_row_before_the_game(season_games):
+    out = rl.add_rolling(season_games)
+    # BOS: won 01, lost 02, won 03, won 04
+    assert [bos(out, g)["streak"] for g in ["01", "02", "03", "04", "05"]] == [0, 1, -1, 1, 2]
+
+
+def test_losing_streak_is_negative_and_a_new_season_starts_at_zero(season_games):
+    later = [game("06", "2024-11-01", "2024-25", BOS, NYK, 90, 100), game("07", "2024-11-03", "2024-25", BOS, NYK, 90, 100),
+             game("08", "2024-11-05", "2024-25", BOS, NYK, 90, 100), game("10", "2025-10-21", "2025-26", BOS, NYK, 100, 90)]
+    out = rl.add_rolling(pd.concat([season_games, pd.DataFrame(later)], ignore_index=True))
+    assert bos(out, "08")["streak"] == -3   # lost 05, 06 and 07
+    assert bos(out, "10")["streak"] == 0

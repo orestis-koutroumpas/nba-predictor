@@ -3,6 +3,7 @@
 For each game and each team we compute, from earlier games of the same season only:
   - the stats over the last N games (N in config.ROLLING_WINDOWS) and over the season so far
   - the same stats over the whole previous season (useful at the start of a season)
+  - the current streak of this season: +3 after three wins in a row, -2 after two losses
   - rest: days since the last game, back-to-back flag, games in the last 7 days, games played
 For each game we also compute the head-to-head record of the two teams over the current and the
 previous season (config.H2H_SEASONS), from the home team's point of view.
@@ -39,6 +40,7 @@ COUNTS = ["win", "pts", "opp_pts", "poss", "opp_poss", "minutes",
 STATS = ["win_pct", "margin", "off_rtg", "def_rtg", "net_rtg", "pace",
          "efg", "opp_efg", "tov_pct", "opp_tov_pct", "orb_pct", "drb_pct", "ft_rate", "opp_ft_rate"]
 
+FORM = ["streak"]  # wins (+) or losses (-) in a row right now, 0 before the first game of a season
 SCHEDULE = ["games_played", "rest_days", "back_to_back", "games_last_7"]
 
 REST_CAP = 7  # more than a week off counts as a week (also the value for the first game of a season)
@@ -52,7 +54,7 @@ def window_names(windows: list[int] | None = None) -> list[str]:
 
 
 def team_columns(windows: list[int] | None = None) -> list[str]:
-    return [f"{stat}_{w}" for w in window_names(windows) for stat in STATS] + SCHEDULE
+    return [f"{stat}_{w}" for w in window_names(windows) for stat in STATS] + FORM + SCHEDULE
 
 
 def rolling_columns(windows: list[int] | None = None) -> list[str]:
@@ -84,6 +86,16 @@ def stats_from(total: dict) -> dict:
         "ft_rate": div(total["ftm"], total["fga"]),
         "opp_ft_rate": div(total["opp_ftm"], total["opp_fga"]),
     }
+
+
+def streak(games: list) -> int:
+    """The run of equal results at the end of the games: positive for wins, negative for losses."""
+    n = 0
+    for g in reversed(games):
+        if g["win"] != games[-1]["win"]:
+            break
+        n += 1
+    return n if not games or games[-1]["win"] else -n
 
 
 def summed(games) -> dict:
@@ -134,6 +146,7 @@ class TeamState:
         out.update({f"{s}_season": v for s, v in stats_from(summed(rec.games)).items()})
         out.update({f"{s}_prev": rec.prev.get(s, np.nan) for s in STATS})
 
+        out["streak"] = streak(rec.games)
         out["games_played"] = len(rec.games)
         if rec.dates:
             rest = (date - rec.dates[-1]).days

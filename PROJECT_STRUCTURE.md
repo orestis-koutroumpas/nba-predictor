@@ -124,3 +124,4 @@ Fit calibration in `train.py` (on validation data); `evaluate.py` only reports r
 | 2026-12-16 | Empty windows at a season opener are filled with last season's value, pulled 25% to the league average | orestis-koutroumpas |
 | 2026-12-16 | Warm-up 2000-01 to 2004-05, train 2005-06 to 2022-23, validation 2023-24 and 2024-25, test 2025-26 | orestis-koutroumpas |
 | 2026-12-20 | Head-to-head covers the current and previous season only, computed in `rolling.py` | orestis-koutroumpas |
+| 2026-12-20 | Each team gets its current win or loss streak of the season (`home_streak`, `away_streak`, `diff_streak`) | orestis-koutroumpas |

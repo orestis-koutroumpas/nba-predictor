@@ -62,7 +62,7 @@ Features for each game are computed using **only games played before it** in the
 Planned feature groups:
 
 - **Season-to-date performance:** win %, points scored/allowed, net rating, eFG%, turnover rate, rebounding rate, pace.
-- **Recent form:** rolling averages over the last N games (e.g. 5, 10, 20).
+- **Recent form:** rolling averages over the last N games (e.g. 5, 10, 20) and the current win or loss streak.
 - **Context:** home/away, days of rest, back-to-back games, games played in the last 7 days.
 - **Strength ratings:** Elo rating (or similar) updated after every game.
 - **Matchup features:** differences between home and away team stats, head-to-head record over the current and previous season.
