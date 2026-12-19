@@ -219,7 +219,7 @@ def add_rolling(games: pd.DataFrame, state: TeamState | None = None) -> pd.DataF
     The state is updated in place, so after the call it holds every team's record so far.
     """
     state = state if state is not None else TeamState()
-    games = games.drop(columns=rolling_columns() + H2H_COLUMNS, errors="ignore")
+    games = games.drop(columns=rolling_columns() + H2H_COLUMNS, errors="ignore").copy()  # copy: no pandas fragmentation warning
     work = games.assign(_home_poss=possessions(games, "home"), _away_poss=possessions(games, "away"))
     work = work.sort_values(["game_date", "game_id"])
 
