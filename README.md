@@ -75,12 +75,13 @@ Each row in the final dataset represents one game, with features for both teams 
 
 The split is **chronological**, never random, so the models are always evaluated on seasons they have not seen:
 
-| Set        | Seasons (example, configurable)            | Role                                                  |
-| ---------- | ------------------------------------------ | ----------------------------------------------------- |
-| Train      | Earlier seasons (e.g. 2015-16 → 2023-24)  | Fit the models                                        |
-| Validation | A more recent season (e.g. 2024-25)        | Tune hyperparameters, select features and models      |
-| Test       | The newest completed season (e.g. 2025-26) | Final, untouched performance estimate                 |
-| Simulation | Current season (2026-27)                   | Features built up to today, remaining games simulated |
+| Set        | Seasons (set in `config.py`) | Role                                                  |
+| ---------- | ---------------------------- | ----------------------------------------------------- |
+| Warm-up    | 2000-01 → 2004-05            | Build the Elo ratings and history, not used by models |
+| Train      | 2005-06 → 2022-23            | Fit the models                                        |
+| Validation | 2023-24 and 2024-25          | Tune hyperparameters, select features and models      |
+| Test       | 2025-26                      | Final, untouched performance estimate                 |
+| Simulation | 2026-27 (current)            | Features built up to today, remaining games simulated |
 
 Features for every game in every season are built "up to that game", as described above.
 
@@ -135,8 +136,18 @@ A web app (planned stack: **Streamlit**) with these views:
 ## Project Structure
 
 ```
-To be discussed
+config.py           # seasons, paths, Elo, rolling and feature settings
+src/download.py     # downloads the seasons into data/raw
+src/clean.py        # one row per game, one file per season
+src/elo.py          # Elo ratings before every game
+src/rolling.py      # rolling stats, form and rest before every game
+src/features.py     # the final table for the models
+src/plots.py        # plotting functions
+notebooks/          # exploratory analysis
+tests/              # tests, including the leakage checks
 ```
+
+The full plan is in [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md).
 
 ## Getting Started
 
@@ -159,19 +170,27 @@ pip install -r requirements.txt
 
 ### Usage
 
+Run from the repository root, in this order. Each step reads the output of the one before.
+
 ```bash
-# 1. Download and cache data
-To be discussed
+python -m src.download   # raw seasons into data/raw (several minutes the first time, cached afterwards)
+python -m src.clean      # data/processed/games_<season>.csv, one row per game
+python -m src.elo        # adds home_elo and away_elo to the season files
+python -m src.rolling    # adds the rolling stats, form and rest columns
+python -m src.features   # data/processed/features.csv, the table for the models
+
+python -m pytest         # tests
 ```
 
-> The commands above are placeholders and will be finalized as the code is written.
+`src.clean` rewrites the season files, so run `elo`, `rolling` and `features` again after it.
+The next steps (feature selection, training, evaluation, simulation and the app) are not written yet.
 
 ## Roadmap
 
-- [ ] Set up repository and environment
-- [ ] Data collection pipeline
-- [ ] Exploratory data analysis
-- [ ] Feature engineering with leakage tests
+- [x] Set up repository and environment
+- [x] Data collection pipeline
+- [x] Exploratory data analysis
+- [x] Feature engineering with leakage tests
 - [ ] Baseline models (home team, Elo)
 - [ ] ML models and hyperparameter tuning
 - [ ] Probability calibration
