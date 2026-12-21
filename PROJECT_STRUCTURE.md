@@ -103,11 +103,11 @@ Fit calibration in `train.py` (on validation data); `evaluate.py` only reports r
 
 | Module                  | Owner | Status |
 | ----------------------- | ----- | ------ |
-| download.py             | [@Nikos25K](https://github.com/Nikos25K) | To do |
-| clean.py                | [@Nikos25K](https://github.com/Nikos25K) | To do |
-| elo.py                  | [@orestis-koutroumpas](https://github.com/orestis-koutroumpas) | To do |
-| rolling.py              | [@orestis-koutroumpas](https://github.com/orestis-koutroumpas) | To do |
-| features.py             | [@orestis-koutroumpas](https://github.com/orestis-koutroumpas) | To do |
+| download.py             | [@Nikos25K](https://github.com/Nikos25K) | Done |
+| clean.py                | [@Nikos25K](https://github.com/Nikos25K) | Done |
+| elo.py                  | [@orestis-koutroumpas](https://github.com/orestis-koutroumpas) | Done |
+| rolling.py              | [@Nikos25K](https://github.com/Nikos25K) | Done |
+| features.py             | [@orestis-koutroumpas](https://github.com/orestis-koutroumpas) | Done |
 | selection.py            |       |        |
 | train.py, evaluate.py   |       |        |
 | predict.py, simulate.py |       |        |
@@ -118,4 +118,10 @@ Fit calibration in `train.py` (on validation data); `evaluate.py` only reports r
 
 | Date | Decision | Agreed by |
 | ---- | -------- | --------- |
-|      |          |           |
+| 2026-12-13 | One cleaned file per season, one row per game. `PFD` and the team rebound percentages are not used | orestis-koutroumpas |
+| 2026-12-15 | Elo uses the margin of victory, no home bonus on neutral sites, and is pulled 25% to 1500 between seasons. The parameters are starting values, not tuned yet | orestis-koutroumpas |
+| 2026-12-15 | Rolling windows restart each season, the previous season is kept in separate `_prev` columns. Rest and back-to-backs are computed in `rolling.py` | both |
+| 2026-12-16 | Empty windows at a season opener are filled with last season's value, pulled 25% to the league average | orestis-koutroumpas |
+| 2026-12-16 | Warm-up 2000-01 to 2004-05, train 2005-06 to 2022-23, validation 2023-24 and 2024-25, test 2025-26 | orestis-koutroumpas |
+| 2026-12-20 | Head-to-head covers the current and previous season only, computed in `rolling.py` | orestis-koutroumpas |
+| 2026-12-20 | Each team gets its current win or loss streak of the season (`home_streak`, `away_streak`, `diff_streak`) | orestis-koutroumpas |
