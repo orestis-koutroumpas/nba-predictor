@@ -23,20 +23,19 @@
 %==============================================================
 %  LINE BREAKING
 %==============================================================
-\usepackage[english, greek]{babel}   % keep as is
 \tolerance=1000
 \emergencystretch=3em
 \hyphenpenalty=50
 
 %==============================================================
-%  PAGE STYLE (headers)
+%  PAGE STYLE (chapter name on top, page number bottom center)
 %==============================================================
 \usepackage{fancyhdr}
 \setlength{\headheight}{15pt}
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\leftmark}
-\fancyhead[R]{\thepage}
+\fancyfoot[C]{\thepage}
 
 %==============================================================
 %  PARAGRAPHS, LISTS, HEADINGS
@@ -56,12 +55,18 @@
 %  MATH
 %==============================================================
 \usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{amsthm}
+\usepackage{mathtools}
+\usepackage{bm}
 
 %==============================================================
 %  FIGURES AND TABLES
 %==============================================================
 \usepackage{graphicx}
-\graphicspath{{figures/}}   % figures live in report/figures/
+\graphicspath{{figures/}}   % \includegraphics{name} looks in figures/
+\usepackage{float}
+\usepackage{booktabs}
 \usepackage{caption}
 \usepackage{subcaption}
 
@@ -72,8 +77,20 @@
 \usepackage{listings}
 \usepackage{upquote}
 
-\lstdefinestyle{pythonstyle}{
-    language=Python,
+% Answer Set Programming (clingo) is not built into listings
+\lstdefinelanguage{ASP}{
+    alsoletter={\#},
+    morekeywords={not, \#show, \#const, \#minimize, \#maximize, \#count,
+        \#sum, \#min, \#max, \#include, \#external, \#program, \#defined,
+        \#true, \#false},
+    sensitive=true,
+    morecomment=[l]{\%},
+    morecomment=[n]{\%*}{*\%},
+    morestring=[b]"
+}
+
+% Settings shared by all languages
+\lstset{
     basicstyle=\ttfamily\small,
     keywordstyle=\color{blue}\bfseries,
     commentstyle=\color{gray}\itshape,
@@ -86,9 +103,39 @@
     breakatwhitespace=true,
     showstringspaces=false,
     tabsize=4,
-    captionpos=b
+    captionpos=b,
+    % Greek characters inside code and comments
+    literate=
+        {α}{{\textalpha}}1 {β}{{\textbeta}}1 {γ}{{\textgamma}}1
+        {δ}{{\textdelta}}1 {ε}{{\textepsilon}}1 {ζ}{{\textzeta}}1
+        {η}{{\texteta}}1 {θ}{{\texttheta}}1 {ι}{{\textiota}}1
+        {κ}{{\textkappa}}1 {λ}{{\textlambda}}1 {μ}{{\textmu}}1
+        {ν}{{\textnu}}1 {ξ}{{\textxi}}1 {ο}{{\textomicron}}1
+        {π}{{\textpi}}1 {ρ}{{\textrho}}1 {σ}{{\textsigma}}1
+        {ς}{{\textfinalsigma}}1 {τ}{{\texttau}}1 {υ}{{\textupsilon}}1
+        {φ}{{\textphi}}1 {χ}{{\textchi}}1 {ψ}{{\textpsi}}1
+        {ω}{{\textomega}}1 {ά}{{\ensuregreek{\acctonos\textalpha}}}1 {έ}{{\ensuregreek{\acctonos\textepsilon}}}1
+        {ή}{{\ensuregreek{\acctonos\texteta}}}1 {ί}{{\ensuregreek{\acctonos\textiota}}}1 {ό}{{\ensuregreek{\acctonos\textomicron}}}1
+        {ύ}{{\ensuregreek{\acctonos\textupsilon}}}1 {ώ}{{\ensuregreek{\acctonos\textomega}}}1 {ϊ}{{\ensuregreek{\accdialytika\textiota}}}1
+        {ϋ}{{\ensuregreek{\accdialytika\textupsilon}}}1 {ΐ}{{\ensuregreek{\accdialytikatonos\textiota}}}1 {ΰ}{{\ensuregreek{\accdialytikatonos\textupsilon}}}1
+        {Α}{{\textAlpha}}1 {Β}{{\textBeta}}1 {Γ}{{\textGamma}}1
+        {Δ}{{\textDelta}}1 {Ε}{{\textEpsilon}}1 {Ζ}{{\textZeta}}1
+        {Η}{{\textEta}}1 {Θ}{{\textTheta}}1 {Ι}{{\textIota}}1
+        {Κ}{{\textKappa}}1 {Λ}{{\textLambda}}1 {Μ}{{\textMu}}1
+        {Ν}{{\textNu}}1 {Ξ}{{\textXi}}1 {Ο}{{\textOmicron}}1
+        {Π}{{\textPi}}1 {Ρ}{{\textRho}}1 {Σ}{{\textSigma}}1
+        {Τ}{{\textTau}}1 {Υ}{{\textUpsilon}}1 {Φ}{{\textPhi}}1
+        {Χ}{{\textChi}}1 {Ψ}{{\textPsi}}1 {Ω}{{\textOmega}}1
+        {Ά}{{\ensuregreek{\acctonos\textAlpha}}}1 {Έ}{{\ensuregreek{\acctonos\textEpsilon}}}1 {Ή}{{\ensuregreek{\acctonos\textEta}}}1
+        {Ί}{{\ensuregreek{\acctonos\textIota}}}1 {Ό}{{\ensuregreek{\acctonos\textOmicron}}}1 {Ύ}{{\ensuregreek{\acctonos\textUpsilon}}}1
+        {Ώ}{{\ensuregreek{\acctonos\textOmega}}}1
 }
-\lstset{style=pythonstyle}
+
+% Usage: \begin{lstlisting}[style=python, caption={...}, label={lst:...}]
+%    or: \lstinputlisting[style=asp, caption={...}]{path/to/file.lp}
+\lstdefinestyle{python}{language=Python}
+\lstdefinestyle{prolog}{language=Prolog}
+\lstdefinestyle{asp}{language=ASP}
 
 %==============================================================
 %  BIBLIOGRAPHY
@@ -105,15 +152,19 @@
 \usepackage[unicode, hidelinks]{hyperref}
 
 %==============================================================
-%  DOCUMENT DETAILS
+%  DOCUMENT DETAILS (change title and course per assignment)
 %==============================================================
-\title{Πρόβλεψη Αποτελεσμάτων Αγώνων \textlatin{NBA}}
+\title{Τίτλος Εργασίας}
+\author{Ορέστης Κουτρουμπάς}
 
-% One line per student: name and student ID (ΑΜ)
-\author{%
-    Ορέστης Κουτρουμπάς \quad (\textbf{ΑΜ:} ΜΤΝ2616)\\[0.3cm]
-    Νίκος Κυριακάκος \quad (\textbf{ΑΜ:} ΜΤΝXXXX)%
-}
+\makeatletter
+\newcommand{\studentid}[1]{\gdef\@studentid{#1}}
+\newcommand{\course}[1]{\gdef\@course{#1}}
+\makeatother
+
+\studentid{ΜΤΝ2616}
+\course{Όνομα Μαθήματος}
+
 %==============================================================
 \begin{document}
 %==============================================================
@@ -147,9 +198,9 @@
     \pagenumbering{arabic}
     \include{chapters/introduction}
 
-    % ---------- Appendices (disabled) ----------
+    % ---------- Appendices (comment out if not needed) ----------
     \appendix
-    \include{appendices/Appendix}
+    \include{appendices/appendix_a}
 
     % ---------- Bibliography ----------
     \printbibliography[heading=bibintoc]
