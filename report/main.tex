@@ -155,14 +155,16 @@
 %  DOCUMENT DETAILS (change title and course per assignment)
 %==============================================================
 \title{Τίτλος Εργασίας}
-\author{Ορέστης Κουτρουμπάς}
+\author{Ορέστης Κουτρουμπάς, Νίκος Κυριακάκος}  % used for the PDF properties
 
 \makeatletter
-\newcommand{\studentid}[1]{\gdef\@studentid{#1}}
 \newcommand{\course}[1]{\gdef\@course{#1}}
 \makeatother
 
-\studentid{ΜΤΝ2616}
+% Authors shown on the title page, each with the registry number
+\newcommand{\authorlist}{%
+    Ορέστης Κουτρουμπάς \quad ΜΤΝ2616 \\[0.3cm]
+    Νίκος Κυριακάκος \quad ΜΤΝ2617}
 \course{Όνομα Μαθήματος}
 
 %==============================================================
