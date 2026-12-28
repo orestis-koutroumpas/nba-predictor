@@ -65,5 +65,11 @@ MIN_GAMES_IN_WINDOW = None
 WARMUP_SEASONS = ["2000-01", "2001-02", "2002-03", "2003-04", "2004-05"]  # left out of features.csv
 FEATURE_FILL_REGRESSION = 0.25  # empty windows at a season opener: last season's value, this share pulled to the league average
 
+# --- Evaluation and feature selection ---
+FIRST_VALIDATION_SEASON = "2018-19"  # the first of the validation folds; each fold trains on every season before its own
+CORRELATION_THRESHOLD = 0.9          # of two columns with a higher absolute correlation, only the first is kept
+EARLY_SEASON_GAMES = 10              # a game is "early season" if either team has played fewer games than this
+CALIBRATION_BINS = 10                # bins of the calibration table
+
 # --- Simulation ---
 N_SIMULATIONS = None
