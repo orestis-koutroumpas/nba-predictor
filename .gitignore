@@ -6,7 +6,6 @@ __pycache__/
 # Report: ignore everything except the sources and the final PDF
 report/*
 !report/main.tex
-!report/main.pdf
 !report/bibliography.bib
 !report/chapters/
 !report/appendices/
