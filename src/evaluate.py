@@ -99,17 +99,19 @@ def development_data() -> pd.DataFrame:
 def season_folds(data: pd.DataFrame) -> list[tuple[np.ndarray, np.ndarray]]:
     """Expanding-window folds by season: a list of (train, validation) row positions, oldest fold first.
 
-    Each season from config.FIRST_VALIDATION_SEASON on is a validation season. Its fold trains on every
-    season in `data` before it, so a model never learns from a game played after the ones it is scored on.
-    The positions index `data` with `.iloc`.
+    Each season in config.VALIDATION_FOLDS is a validation season. Its fold trains on every season in
+    `data` before it, so a model never learns from a game played after the ones it is scored on. Anything
+    that needs the folds, such as a hyperparameter search, should take them from here. The positions
+    index `data` with `.iloc`.
     """
     seasons = data["season"].to_numpy()
     kept_out = sorted({config.TEST_SEASON, config.CURRENT_SEASON} & set(seasons))
     if kept_out:
         raise ValueError(f"The data contains {kept_out}, which must stay out of the validation folds")
-    validation = sorted(s for s in set(seasons) if s >= config.FIRST_VALIDATION_SEASON)
-    if not validation:
-        raise ValueError(f"The data has no season from {config.FIRST_VALIDATION_SEASON} on to validate on")
+    validation = sorted(config.VALIDATION_FOLDS)
+    missing = [s for s in validation if s not in set(seasons)]
+    if missing:
+        raise ValueError(f"The data has no games for the validation folds {missing}")
     folds = []
     for season in validation:
         train, valid = np.flatnonzero(seasons < season), np.flatnonzero(seasons == season)
@@ -190,7 +192,7 @@ def main() -> None:
     """Print how the two baselines score on the validation folds."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
     data = development_data()
-    log.info("%d games, %d validation folds from %s", len(data), len(season_folds(data)), config.FIRST_VALIDATION_SEASON)
+    log.info("%d games, %d validation folds: %s", len(data), len(season_folds(data)), ", ".join(config.VALIDATION_FOLDS))
     columns = ["elo_win_prob"]
     with pd.option_context("display.float_format", "{:.4f}".format, "display.width", 120):
         for name, model in {"always home": AlwaysHome(), "elo only": EloOnly()}.items():

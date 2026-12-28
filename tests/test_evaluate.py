@@ -109,7 +109,7 @@ SEASONS = ["2010-11", "2011-12", "2012-13", "2013-14", "2014-15", "2015-16"]
 
 @pytest.fixture
 def from_2013(monkeypatch):
-    monkeypatch.setattr(config, "FIRST_VALIDATION_SEASON", "2013-14")
+    monkeypatch.setattr(config, "VALIDATION_FOLDS", ["2013-14", "2014-15", "2015-16"])
 
 
 def test_one_fold_per_validation_season_oldest_first(from_2013):
@@ -149,23 +149,29 @@ def test_the_test_season_and_the_current_season_are_refused(from_2013):
             evaluate.season_folds(games(SEASONS + [season]))
 
 
-def test_a_first_validation_season_after_all_the_data_is_an_error(monkeypatch):
-    monkeypatch.setattr(config, "FIRST_VALIDATION_SEASON", "2030-31")
-    with pytest.raises(ValueError, match="no season"):
+def test_a_validation_season_that_is_not_in_the_data_is_an_error(monkeypatch):
+    monkeypatch.setattr(config, "VALIDATION_FOLDS", ["2013-14", "2030-31"])
+    with pytest.raises(ValueError, match="2030-31"):
         evaluate.season_folds(games(SEASONS))
 
 
-def test_a_first_validation_season_with_nothing_before_it_is_an_error(monkeypatch):
-    monkeypatch.setattr(config, "FIRST_VALIDATION_SEASON", "2010-11")
+def test_a_validation_season_with_nothing_before_it_is_an_error(monkeypatch):
+    monkeypatch.setattr(config, "VALIDATION_FOLDS", ["2010-11", "2011-12"])
     with pytest.raises(ValueError, match="before"):
         evaluate.season_folds(games(SEASONS))
 
 
-def test_the_configured_folds_cover_2018_19_to_2024_25():
-    first = config.FIRST_VALIDATION_SEASON
-    validation = [s for s in config.TRAIN_SEASONS + config.VAL_SEASONS if s >= first]
-    assert (first, validation[-1], len(validation)) == ("2018-19", "2024-25", 7)
-    assert config.TEST_SEASON not in config.TRAIN_SEASONS + config.VAL_SEASONS
+def test_the_configured_folds_are_the_seven_seasons_2018_19_to_2024_25():
+    folds = config.VALIDATION_FOLDS
+    assert (folds[0], folds[-1], len(folds)) == ("2018-19", "2024-25", 7)
+    assert folds == sorted(folds) and len(set(folds)) == len(folds)
+
+
+def test_every_configured_fold_lies_in_the_training_or_validation_seasons_and_never_in_the_test_season():
+    development = config.TRAIN_SEASONS + config.VAL_SEASONS
+    assert set(config.VALIDATION_FOLDS) <= set(development)
+    assert config.TEST_SEASON not in development + config.VALIDATION_FOLDS
+    assert config.CURRENT_SEASON not in config.VALIDATION_FOLDS
 
 
 # --- scoring a model on the folds ---
@@ -221,7 +227,7 @@ def test_score_model_gives_a_row_per_validation_season_and_their_mean(from_2013)
 
 
 def test_score_model_matches_a_hand_calculation(monkeypatch):
-    monkeypatch.setattr(config, "FIRST_VALIDATION_SEASON", "2012-13")
+    monkeypatch.setattr(config, "VALIDATION_FOLDS", ["2012-13"])
     data = games(["2010-11", "2011-12", "2012-13"], per_season=4)
     data["home_win"] = [1, 1, 0, 1,   1, 0, 1, 1,   1, 0, 0, 1]   # 6 of 8 training games won by the home team
     data["x"] = 1.0

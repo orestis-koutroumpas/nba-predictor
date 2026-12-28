@@ -85,7 +85,7 @@ The split is **chronological**, never random, so the models are always evaluated
 
 Features for every game in every season are built "up to that game", as described above.
 
-Models are validated with an **expanding window by season**: each season from 2018-19 to 2024-25 is scored by a model fitted on every season before it (seven folds, `FIRST_VALIDATION_SEASON` in `config.py`). The test season is in no fold.
+Models are validated with an **expanding window by season**: each season from 2018-19 to 2024-25 is scored by a model fitted on every season before it (seven folds, `VALIDATION_FOLDS` in `config.py`). The test season is in no fold.
 
 ### Models
 

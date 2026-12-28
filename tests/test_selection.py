@@ -196,7 +196,7 @@ def test_the_whole_pipeline_predicts_probabilities_for_a_full_row():
 
 
 def test_the_selection_steps_are_refitted_on_the_training_rows_of_every_fold(monkeypatch):
-    monkeypatch.setattr(config, "FIRST_VALIDATION_SEASON", "2013-14")
+    monkeypatch.setattr(config, "VALIDATION_FOLDS", ["2013-14", "2014-15", "2015-16"])
 
     class Recorder(BaseEstimator, TransformerMixin):
         seen = []
@@ -218,7 +218,7 @@ def test_the_selection_steps_are_refitted_on_the_training_rows_of_every_fold(mon
 
 
 def test_a_selection_pipeline_goes_through_score_model_and_beats_the_home_rate(monkeypatch):
-    monkeypatch.setattr(config, "FIRST_VALIDATION_SEASON", "2013-14")
+    monkeypatch.setattr(config, "VALIDATION_FOLDS", ["2013-14", "2014-15", "2015-16"])
     X, y = signal_data(n=2400)
     X["season"] = np.repeat([f"20{10 + i}-{11 + i}" for i in range(6)], 400)
     X["game_id"] = range(len(X))
