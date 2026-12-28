@@ -19,6 +19,9 @@ import pandas as pd
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.metrics import accuracy_score, brier_score_loss, log_loss, roc_auc_score
 
+import config
+from src import features
+
 log = logging.getLogger(__name__)
 
 METRICS = ["log_loss", "brier", "auc", "accuracy"]
@@ -81,3 +84,36 @@ class EloOnly(_HomeWinModel):
         if "elo_win_prob" not in X:
             raise KeyError("EloOnly needs the elo_win_prob column")
         return X["elo_win_prob"].to_numpy(dtype=float)
+
+
+# --- Validation folds ---
+
+def development_data() -> pd.DataFrame:
+    """The games used to build and choose models: the training and validation seasons, oldest first.
+
+    The test season and the current season are not in it, so nothing here can touch them.
+    """
+    return features.load_features(config.TRAIN_SEASONS + config.VAL_SEASONS)
+
+
+def season_folds(data: pd.DataFrame) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Expanding-window folds by season: a list of (train, validation) row positions, oldest fold first.
+
+    Each season from config.FIRST_VALIDATION_SEASON on is a validation season. Its fold trains on every
+    season in `data` before it, so a model never learns from a game played after the ones it is scored on.
+    The positions index `data` with `.iloc`.
+    """
+    seasons = data["season"].to_numpy()
+    kept_out = sorted({config.TEST_SEASON, config.CURRENT_SEASON} & set(seasons))
+    if kept_out:
+        raise ValueError(f"The data contains {kept_out}, which must stay out of the validation folds")
+    validation = sorted(s for s in set(seasons) if s >= config.FIRST_VALIDATION_SEASON)
+    if not validation:
+        raise ValueError(f"The data has no season from {config.FIRST_VALIDATION_SEASON} on to validate on")
+    folds = []
+    for season in validation:
+        train, valid = np.flatnonzero(seasons < season), np.flatnonzero(seasons == season)
+        if len(train) == 0:
+            raise ValueError(f"No season before {season} to train on")
+        folds.append((train, valid))
+    return folds

@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 from sklearn.base import clone
 
+import config
 from src import evaluate
 from src.evaluate import AlwaysHome, EloOnly
 
@@ -94,3 +95,74 @@ def test_elo_only_needs_the_elo_column():
 def test_baselines_can_be_cloned_like_scikit_learn_models(model):
     X, y = table([0.7, 0.4, 0.55, 0.6]), pd.Series([1, 0, 1, 1])
     assert clone(model).fit(X, y).predict_proba(X).shape == (4, 2)
+
+
+# --- season folds ---
+
+def games(seasons, per_season=3):
+    return pd.DataFrame({"season": [s for s in seasons for _ in range(per_season)],
+                         "game_id": range(len(seasons) * per_season)})
+
+
+SEASONS = ["2010-11", "2011-12", "2012-13", "2013-14", "2014-15", "2015-16"]
+
+
+@pytest.fixture
+def from_2013(monkeypatch):
+    monkeypatch.setattr(config, "FIRST_VALIDATION_SEASON", "2013-14")
+
+
+def test_one_fold_per_validation_season_oldest_first(from_2013):
+    data = games(SEASONS)
+    folds = evaluate.season_folds(data)
+    assert [data.iloc[v]["season"].unique().tolist() for _, v in folds] == [["2013-14"], ["2014-15"], ["2015-16"]]
+
+
+def test_each_fold_trains_only_on_earlier_seasons(from_2013):
+    data = games(SEASONS)
+    for train, valid in evaluate.season_folds(data):
+        assert data.iloc[train]["season"].max() < data.iloc[valid]["season"].min()
+
+
+def test_training_and_validation_rows_never_overlap(from_2013):
+    for train, valid in evaluate.season_folds(games(SEASONS)):
+        assert not set(train) & set(valid)
+
+
+def test_the_training_window_expands_to_all_earlier_seasons(from_2013):
+    data = games(SEASONS)
+    train_sizes = [len(t) for t, _ in evaluate.season_folds(data)]
+    assert train_sizes == [3 * 3, 4 * 3, 5 * 3]
+    assert set(evaluate.season_folds(data)[0][0]) == set(range(9))  # 2010-11 to 2012-13, from the first row
+
+
+def test_rows_stay_in_the_order_of_the_data_whatever_their_index(from_2013):
+    data = games(SEASONS).sort_index(ascending=False)  # reversed index labels, same row order
+    train, valid = evaluate.season_folds(data)[0]
+    assert data.iloc[valid]["season"].unique().tolist() == ["2013-14"]
+    assert data.iloc[train]["season"].max() == "2012-13"
+
+
+def test_the_test_season_and_the_current_season_are_refused(from_2013):
+    for season in (config.TEST_SEASON, config.CURRENT_SEASON):
+        with pytest.raises(ValueError, match=season):
+            evaluate.season_folds(games(SEASONS + [season]))
+
+
+def test_a_first_validation_season_after_all_the_data_is_an_error(monkeypatch):
+    monkeypatch.setattr(config, "FIRST_VALIDATION_SEASON", "2030-31")
+    with pytest.raises(ValueError, match="no season"):
+        evaluate.season_folds(games(SEASONS))
+
+
+def test_a_first_validation_season_with_nothing_before_it_is_an_error(monkeypatch):
+    monkeypatch.setattr(config, "FIRST_VALIDATION_SEASON", "2010-11")
+    with pytest.raises(ValueError, match="before"):
+        evaluate.season_folds(games(SEASONS))
+
+
+def test_the_configured_folds_cover_2018_19_to_2024_25():
+    first = config.FIRST_VALIDATION_SEASON
+    validation = [s for s in config.TRAIN_SEASONS + config.VAL_SEASONS if s >= first]
+    assert (first, validation[-1], len(validation)) == ("2018-19", "2024-25", 7)
+    assert config.TEST_SEASON not in config.TRAIN_SEASONS + config.VAL_SEASONS
