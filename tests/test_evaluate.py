@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 import pytest
-from sklearn.base import clone
+from sklearn.base import BaseEstimator, ClassifierMixin, clone
 
 import config
 from src import evaluate
@@ -166,3 +166,146 @@ def test_the_configured_folds_cover_2018_19_to_2024_25():
     validation = [s for s in config.TRAIN_SEASONS + config.VAL_SEASONS if s >= first]
     assert (first, validation[-1], len(validation)) == ("2018-19", "2024-25", 7)
     assert config.TEST_SEASON not in config.TRAIN_SEASONS + config.VAL_SEASONS
+
+
+# --- scoring a model on the folds ---
+
+class Spy(BaseEstimator, ClassifierMixin):
+    """Says 50% for every game, and records what it was fitted on and asked about."""
+    calls = []
+
+    def fit(self, X, y):
+        self.classes_ = np.array([0, 1])
+        Spy.calls.append(("fit", list(X.columns), X["game_id"].max()))
+        return self
+
+    def predict_proba(self, X):
+        Spy.calls.append(("predict", list(X.columns), X["game_id"].min()))
+        return np.full((len(X), 2), 0.5)
+
+
+def results(seasons, per_season=4):
+    data = games(seasons, per_season)
+    data["home_win"] = [1, 0, 1, 1] * (len(data) // 4)
+    data["x"] = 1.0
+    return data
+
+
+def test_each_fold_is_fitted_on_earlier_games_and_scored_on_later_ones(from_2013):
+    Spy.calls = []
+    evaluate.score_model(Spy(), results(SEASONS), ["game_id", "x"])
+    kinds = [c[0] for c in Spy.calls]
+    assert kinds == ["fit", "predict"] * 3
+    for (_, _, last_train_game), (_, _, first_validation_game) in zip(Spy.calls[::2], Spy.calls[1::2]):
+        assert last_train_game < first_validation_game
+
+
+def test_the_model_only_sees_the_columns_it_is_given(from_2013):
+    Spy.calls = []
+    evaluate.score_model(Spy(), results(SEASONS), ["game_id", "x"])
+    assert all(c[1] == ["game_id", "x"] for c in Spy.calls)  # not season, not home_win
+
+
+def test_scoring_does_not_change_the_model_it_is_given(from_2013):
+    model = AlwaysHome()
+    evaluate.score_model(model, results(SEASONS), ["x"])
+    assert not hasattr(model, "home_rate_")
+
+
+def test_score_model_gives_a_row_per_validation_season_and_their_mean(from_2013):
+    table = evaluate.score_model(AlwaysHome(), results(SEASONS), ["x"])
+    assert table["season"].tolist() == ["2013-14", "2014-15", "2015-16", "mean"]
+    assert table["games"].tolist() == [4, 4, 4, 12]
+    for metric in evaluate.METRICS:
+        assert table.loc[3, metric] == pytest.approx(table.loc[:2, metric].mean())
+
+
+def test_score_model_matches_a_hand_calculation(monkeypatch):
+    monkeypatch.setattr(config, "FIRST_VALIDATION_SEASON", "2012-13")
+    data = games(["2010-11", "2011-12", "2012-13"], per_season=4)
+    data["home_win"] = [1, 1, 0, 1,   1, 0, 1, 1,   1, 0, 0, 1]   # 6 of 8 training games won by the home team
+    data["x"] = 1.0
+    row = evaluate.score_model(AlwaysHome(), data, ["x"]).iloc[0]
+    assert row["season"] == "2012-13"
+    assert row["log_loss"] == pytest.approx((2 * -np.log(0.75) + 2 * -np.log(0.25)) / 4)
+    assert row["brier"] == pytest.approx((0.25**2 + 0.75**2 + 0.75**2 + 0.25**2) / 4)
+    assert row["accuracy"] == pytest.approx(0.5)  # always picks home, which won 2 of the 4
+    assert row["auc"] == pytest.approx(0.5)
+
+
+def test_elo_only_is_scored_from_the_elo_column_whatever_was_learned(from_2013):
+    data = results(SEASONS)
+    data["elo_win_prob"] = 0.8
+    p = evaluate.validation_probabilities(EloOnly(), data, ["elo_win_prob"])
+    assert p.to_numpy() == pytest.approx([0.8] * 12)
+
+
+def test_validation_probabilities_are_indexed_like_the_validation_games(from_2013):
+    data = results(SEASONS)
+    data.index = data.index + 100
+    p = evaluate.validation_probabilities(AlwaysHome(), data, ["x"])
+    assert p.index.tolist() == list(range(112, 124))
+    assert (data.loc[p.index, "season"] >= "2013-14").all()
+
+
+def test_scoring_needs_a_unique_index(from_2013):
+    data = pd.concat([results(SEASONS)] * 2)
+    with pytest.raises(ValueError, match="unique"):
+        evaluate.validation_probabilities(AlwaysHome(), data, ["x"])
+
+
+# --- early season and calibration ---
+
+def early_frame():
+    data = pd.DataFrame({"home_win": [1, 0, 1, 0, 1, 1],
+                         "home_games_played": [3, 15, 15, 30, 12, 40],
+                         "away_games_played": [20, 4, 20, 25, 11, 40]})
+    p = pd.Series([0.7, 0.4, 0.6, 0.3, 0.6, 0.5], index=data.index)
+    return data, p
+
+
+def test_a_game_is_early_if_either_team_is_in_its_first_games():
+    data, p = early_frame()  # games 0 and 1 are early: one team has played fewer than 10
+    table = evaluate.early_season_score(data, p).set_index("group")
+    assert table["games"].to_dict() == {"early": 2, "later": 4}
+
+
+def test_early_season_metrics_are_computed_on_their_own_games():
+    data, p = early_frame()
+    table = evaluate.early_season_score(data, p).set_index("group")
+    assert table.loc["early", "log_loss"] == pytest.approx((-np.log(0.7) - np.log(0.6)) / 2)
+    assert table.loc["early", "accuracy"] == 1.0
+    assert table.loc["later", "accuracy"] == pytest.approx(0.75)  # the last game is given exactly 0.5, which is not a home pick
+
+
+def test_early_season_score_leaves_out_an_empty_group():
+    data, p = early_frame()
+    data[["home_games_played", "away_games_played"]] = 30
+    assert evaluate.early_season_score(data, p)["group"].tolist() == ["later"]
+
+
+def test_calibration_table_groups_games_by_predicted_probability():
+    p = [0.05, 0.05, 0.0, 0.95, 0.95, 1.0]
+    y = [0, 1, 0, 1, 1, 1]
+    table = evaluate.calibration_table(y, p, bins=10)
+    assert table[["low", "high", "games"]].values.tolist() == [[0.0, 0.1, 3], [0.9, 1.0, 3]]  # empty bins are left out
+    assert table["mean_predicted"].tolist() == pytest.approx([0.1 / 3, 2.9 / 3])
+    assert table["observed_rate"].tolist() == pytest.approx([1 / 3, 1.0])
+
+
+def test_calibration_table_counts_every_game_once():
+    rng = np.random.default_rng(0)
+    p = rng.uniform(0, 1, 500)
+    table = evaluate.calibration_table(rng.integers(0, 2, 500), p, bins=7)
+    assert table["games"].sum() == 500
+
+
+def test_calibration_table_defaults_to_the_configured_bins():
+    table = evaluate.calibration_table([0, 1], [0.05, 0.95])
+    assert table["high"].iloc[0] == pytest.approx(1 / config.CALIBRATION_BINS)
+
+
+@pytest.mark.parametrize("p", [[1.2, 0.5], [-0.1, 0.5], [np.nan, 0.5]])
+def test_calibration_table_rejects_values_that_are_not_probabilities(p):
+    with pytest.raises(ValueError):
+        evaluate.calibration_table([1, 0], p)
