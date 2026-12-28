@@ -147,7 +147,7 @@ src/clean.py        # one row per game, one file per season
 src/elo.py          # Elo ratings before every game
 src/rolling.py      # rolling stats, form and rest before every game
 src/features.py     # the final table for the models
-src/selection.py    # pipeline steps that choose the columns: filter, permutation importance
+src/selection.py    # the column filter step for the model pipelines
 src/evaluate.py     # metrics, validation folds, baselines
 src/plots.py        # plotting functions
 notebooks/          # exploratory analysis

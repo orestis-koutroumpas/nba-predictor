@@ -88,7 +88,7 @@ Dataset is modest (~1,200 games per season) with many correlated features.
 **Built in #20:**
 
 1. `ColumnFilter`, the first step of a model's Pipeline, drops constant columns (`neutral_site` is constant in training) and near-copies: absolute correlation above 0.9, the first column of a pair stays. On the training seasons 233 inputs become 168.
-2. Model-based selection as the next Pipeline step: scikit-learn's RFE for models with coefficients or importances, `PermutationSelector` (permutation importance, judged on the last 15% of the training rows) for the others. Each model gets its own list.
+2. Model-based selection as the next Pipeline step: scikit-learn's RFE for models with coefficients or importances, `SelectFromModel` with a random forest for the others (boosting). Each model gets its own list.
 3. Because the steps are inside the Pipeline, they are refitted on the training rows of every fold. Validation is an expanding window by season, never random folds (`evaluate.season_folds`).
 4. Save the final feature list to `models/` so `predict.py` uses exactly the same features (with the models, #21).
 
@@ -129,4 +129,4 @@ Fit calibration in `train.py` (on validation data); `evaluate.py` only reports r
 | 2026-12-20 | Each team gets its current win or loss streak of the season (`home_streak`, `away_streak`, `diff_streak`) | orestis-koutroumpas |
 | 2026-12-28 | Models are compared by log loss; the Brier score, ROC AUC and accuracy are reported next to it | orestis-koutroumpas |
 | 2026-12-28 | Validation is an expanding window by season: seven folds, 2018-19 to 2024-25, each trained on every earlier season from 2005-06. The test season is in no fold | orestis-koutroumpas |
-| 2026-12-28 | Features are chosen by two model-free filters (constant columns, near-copies above 0.9 correlation), then RFE or permutation importance for each model, always on training rows only | orestis-koutroumpas |
+| 2026-12-28 | Features are chosen by two model-free filters (constant columns, near-copies above 0.9 correlation), then RFE or a forest-based `SelectFromModel` for each model, always on training rows only | orestis-koutroumpas |

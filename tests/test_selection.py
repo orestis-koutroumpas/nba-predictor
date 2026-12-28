@@ -1,16 +1,16 @@
 import numpy as np
 import pandas as pd
 import pytest
-from sklearn.base import BaseEstimator, ClassifierMixin, TransformerMixin, clone
+from sklearn.base import BaseEstimator, TransformerMixin, clone
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.feature_selection import RFE
+from sklearn.feature_selection import RFE, SelectFromModel
 from sklearn.linear_model import LogisticRegression
-from sklearn.pipeline import Pipeline, make_pipeline
+from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 import config
 from src import evaluate, selection
-from src.selection import ColumnFilter, PermutationSelector
+from src.selection import ColumnFilter
 
 
 # --- the filter functions ---
@@ -150,7 +150,7 @@ def test_column_filter_can_be_cloned():
     assert clone(ColumnFilter(threshold=0.7)).get_params() == {"threshold": 0.7}
 
 
-# --- PermutationSelector ---
+# --- data for the pipeline tests ---
 
 def signal_data(n=1500, seed=0, scale=1.0):
     """Three columns that decide the result, five that are noise."""
@@ -160,78 +160,6 @@ def signal_data(n=1500, seed=0, scale=1.0):
     y = (rng.uniform(size=n) < 1 / (1 + np.exp(-logit))).astype(int)
     X[["s0", "s1", "s2"]] *= scale
     return X, y
-
-
-def logistic():
-    return make_pipeline(StandardScaler(), LogisticRegression())
-
-
-def test_permutation_selector_keeps_the_columns_that_carry_the_signal():
-    X, y = signal_data()
-    out = PermutationSelector(logistic(), n_features=3).fit_transform(X, y)
-    assert out.columns.tolist() == ["s0", "s1", "s2"]
-
-
-def test_permutation_selector_works_with_a_forest_as_well():
-    X, y = signal_data()
-    forest = RandomForestClassifier(n_estimators=60, min_samples_leaf=10, random_state=0)
-    assert PermutationSelector(forest, n_features=3).fit_transform(X, y).columns.tolist() == ["s0", "s1", "s2"]
-
-
-def test_permutation_selector_fits_on_the_earlier_rows_and_judges_on_the_last_ones():
-    class Spy(BaseEstimator, ClassifierMixin):
-        fitted_on, judged_on = [], []
-
-        def fit(self, X, y):
-            self.classes_ = np.array([0, 1])
-            Spy.fitted_on.append(len(X))
-            return self
-
-        def predict_proba(self, X):
-            Spy.judged_on.append(len(X))
-            return np.full((len(X), 2), 0.5)
-
-    X, y = signal_data(n=1000)
-    PermutationSelector(Spy(), n_features=2, holdout_fraction=0.2, n_repeats=2).fit(X, y)
-    assert Spy.fitted_on == [800]
-    assert set(Spy.judged_on) == {200}
-
-
-def test_permutation_selector_returns_the_requested_number_in_the_original_order():
-    X, y = signal_data()
-    out = PermutationSelector(logistic(), n_features=5).fit_transform(X, y)
-    assert out.shape[1] == 5
-    assert out.columns.tolist() == [c for c in X.columns if c in out.columns]
-
-
-def test_permutation_selector_is_repeatable_and_leaves_the_estimator_unfitted():
-    X, y = signal_data()
-    model = logistic()
-    a = PermutationSelector(model, n_features=4).fit(X, y).support_
-    b = PermutationSelector(model, n_features=4).fit(X, y).support_
-    assert (a == b).all()
-    assert not hasattr(model[-1], "coef_")
-
-
-@pytest.mark.parametrize("n", [0, 9, -1])
-def test_permutation_selector_rejects_a_column_count_outside_the_range(n):
-    X, y = signal_data(n=300)
-    with pytest.raises(ValueError, match="n_features"):
-        PermutationSelector(logistic(), n_features=n).fit(X, y)
-
-
-@pytest.mark.parametrize("fraction", [0.0, 1.0])
-def test_permutation_selector_needs_rows_to_fit_on_and_rows_to_judge_on(fraction):
-    X, y = signal_data(n=300)
-    with pytest.raises(ValueError, match="holdout_fraction"):
-        PermutationSelector(logistic(), n_features=2, holdout_fraction=fraction).fit(X, y)
-
-
-def test_permutation_selector_works_on_arrays_and_keeps_positions():
-    X, y = signal_data()
-    out = PermutationSelector(logistic(), n_features=3).fit(X.to_numpy(), y)
-    assert out.get_feature_names_out().tolist() == ["x0", "x1", "x2"]
-    assert out.transform(X.to_numpy()).shape == (len(X), 3)
 
 
 # --- as steps of a Pipeline ---
@@ -251,9 +179,18 @@ def test_rfe_inside_a_pipeline_keeps_the_columns_that_carry_the_signal():
     assert pipe["filter"].get_feature_names_out()[pipe["select"].support_].tolist() == ["s0", "s1", "s2"]
 
 
+def test_a_forest_chooses_the_columns_for_a_model_rfe_cannot_read():
+    X, y = signal_data()
+    forest = RandomForestClassifier(n_estimators=60, min_samples_leaf=10, random_state=0)
+    pipe = Pipeline([("filter", ColumnFilter()),
+                     ("select", SelectFromModel(forest, max_features=3, threshold=-np.inf)),
+                     ("model", RandomForestClassifier(n_estimators=20, random_state=0))]).fit(X, y)
+    assert pipe["filter"].get_feature_names_out()[pipe["select"].get_support()].tolist() == ["s0", "s1", "s2"]
+
+
 def test_the_whole_pipeline_predicts_probabilities_for_a_full_row():
     X, y = signal_data()
-    pipe = full_pipeline(PermutationSelector(logistic(), n_features=3)).fit(X.iloc[:1000], y[:1000])
+    pipe = full_pipeline(RFE(LogisticRegression(), n_features_to_select=3, step=1)).fit(X.iloc[:1000], y[:1000])
     proba = pipe.predict_proba(X.iloc[1000:])
     assert proba.shape == (500, 2) and np.allclose(proba.sum(axis=1), 1)
 
