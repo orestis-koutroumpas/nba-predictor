@@ -87,9 +87,9 @@ Dataset is modest (~1,200 games per season) with many correlated features.
 
 **Built in #20:**
 
-1. Drop constant columns (`neutral_site` is constant in training) and near-copies: absolute correlation above 0.9, the first column of a pair stays. On the training seasons 233 inputs become 168.
-2. Model-based selection, with the model passed in: recursive feature elimination (RFE) for models with coefficients or importances, permutation importance (judged on the last training season) for the others. Each model gets its own list.
-3. Time-aware validation: expanding window by season, never random folds (`evaluate.season_folds`).
+1. `ColumnFilter`, the first step of a model's Pipeline, drops constant columns (`neutral_site` is constant in training) and near-copies: absolute correlation above 0.9, the first column of a pair stays. On the training seasons 233 inputs become 168.
+2. Model-based selection as the next Pipeline step: scikit-learn's RFE for models with coefficients or importances, `PermutationSelector` (permutation importance, judged on the last 15% of the training rows) for the others. Each model gets its own list.
+3. Because the steps are inside the Pipeline, they are refitted on the training rows of every fold. Validation is an expanding window by season, never random folds (`evaluate.season_folds`).
 4. Save the final feature list to `models/` so `predict.py` uses exactly the same features (with the models, #21).
 
 Comparing feature *groups* (Elo only, + rolling form, + rest/schedule, + advanced stats) is a notebook experiment in #22.

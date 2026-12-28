@@ -1,26 +1,30 @@
-"""Which columns a model gets to use.
+"""Which columns a model gets to use, as steps that go inside a scikit-learn Pipeline.
 
-Every selector takes the training rows only and returns the names of the columns to keep, in their
-original order. Nothing here looks at validation or test games: the caller passes in the training
-part of a fold, so a selector never sees a game it will later be scored on.
+A selector learns which columns to keep from the rows it is fitted on, then keeps only those. Inside a
+Pipeline that happens again on the training rows of every fold, so a selector never sees a game it will
+later be scored on:
 
-Two filters, which do not depend on any model:
-    drop_constant     columns with a single value
-    drop_correlated   one of each group of near-copies (|correlation| above the threshold)
-    filter_columns    both, in that order
+    Pipeline([
+        ("filter", ColumnFilter()),                    # drop constant columns and near-copies
+        ("scale",  StandardScaler()),
+        ("select", RFE(LogisticRegression(), n_features_to_select=30, step=5)),
+        ("model",  LogisticRegression(C=0.05)),
+    ])
 
-Two selectors that depend on the model they are given (each model gets its own list):
-    rfe_select          recursive feature elimination: refit, drop the weakest columns, repeat
-    permutation_select  keep the columns whose shuffling hurts the log loss most on held-out games
+The steps that are ours (scikit-learn has no near-copy filter and no permutation-importance step):
+    ColumnFilter          drops constant columns, then one of each group of near-copies
+    PermutationSelector   keeps the columns whose shuffling hurts a model's log loss most on held-out games
 
-The estimator is always passed in, so this file does not depend on how the models are built.
+Their building blocks are plain functions that return the names to keep, in their original order:
+    drop_constant, drop_correlated, filter_columns
+
+Recursive feature elimination is scikit-learn's own RFE, used as it is.
 """
 import numpy as np
 import pandas as pd
-from sklearn.base import clone
-from sklearn.feature_selection import RFE
+from sklearn.base import BaseEstimator, TransformerMixin, clone
 from sklearn.inspection import permutation_importance
-from sklearn.preprocessing import StandardScaler
+from sklearn.utils.validation import check_is_fitted
 
 import config
 
@@ -51,42 +55,77 @@ def filter_columns(X: pd.DataFrame, threshold: float | None = None) -> list[str]
     return drop_correlated(constant_free, threshold)
 
 
-def _check_count(X: pd.DataFrame, n_features: int) -> None:
-    if not 1 <= n_features <= X.shape[1]:
-        raise ValueError(f"n_features must be between 1 and {X.shape[1]}, got {n_features}")
+class _KeepColumns(BaseEstimator, TransformerMixin):
+    """What the selectors share: after `fit`, `support_` says which input columns are kept, and `transform` keeps them.
 
-
-def rfe_select(X: pd.DataFrame, y, estimator, n_features: int, step: int = 5, importance_getter="auto") -> list[str]:
-    """Recursive feature elimination: fit, drop the `step` columns the model values least, repeat until `n_features` are left.
-
-    The columns are standardised first (fitted on `X` only), so the size of a coefficient says how much
-    a column matters and not what unit it is in. The estimator needs `coef_` or `feature_importances_`,
-    so a plain model and not a Pipeline; for a Pipeline use `permutation_select` or give `importance_getter`.
+    A DataFrame comes out as a DataFrame with the same column names, an array as an array.
     """
-    _check_count(X, n_features)
-    scaled = StandardScaler().fit_transform(X)
-    rfe = RFE(clone(estimator), n_features_to_select=n_features, step=step,
-              importance_getter=importance_getter).fit(scaled, np.asarray(y))
-    return [c for c, keep in zip(X.columns, rfe.support_) if keep]
+
+    def _remember_columns(self, X) -> None:
+        self.names_in_ = list(X.columns) if isinstance(X, pd.DataFrame) else [f"x{i}" for i in range(np.shape(X)[1])]
+
+    def transform(self, X):
+        check_is_fitted(self, "support_")
+        if np.shape(X)[1] != len(self.support_):
+            raise ValueError(f"fitted on {len(self.support_)} columns, got {np.shape(X)[1]}")
+        return X.loc[:, self.support_] if isinstance(X, pd.DataFrame) else np.asarray(X)[:, self.support_]
+
+    def get_feature_names_out(self, input_features=None):
+        check_is_fitted(self, "support_")
+        names = self.names_in_ if input_features is None else input_features
+        return np.asarray(names, dtype=object)[self.support_]
 
 
-def permutation_select(X: pd.DataFrame, y, seasons, estimator, n_features: int, n_repeats: int = 5,
-                       scoring: str = "neg_log_loss", random_state: int | None = None) -> list[str]:
-    """Keep the `n_features` columns that matter most to a fitted model, judged on games it was not fitted on.
+class ColumnFilter(_KeepColumns):
+    """Drop constant columns and near-copies, as learnt from the rows it is fitted on.
 
-    The model is fitted on every season but the last one of `seasons` (one entry per row of `X`), then each
-    column is shuffled in the last season and the drop in `scoring` is measured. The biggest drops win.
-    The estimator can be a Pipeline.
+    `threshold` is the absolute correlation above which a column counts as a copy of an earlier one
+    (default config.CORRELATION_THRESHOLD). A column that is constant in the training rows is dropped
+    from every later set, even if it varies there.
     """
-    _check_count(X, n_features)
-    seasons, y = np.asarray(seasons), np.asarray(y)
-    holdout = seasons == max(set(seasons))
-    if holdout.all():
-        raise ValueError("permutation_select needs at least two seasons: one to fit on, the last to judge on")
-    fit_rows, held_rows = np.flatnonzero(~holdout), np.flatnonzero(holdout)
-    fitted = clone(estimator).fit(X.iloc[fit_rows], y[fit_rows])
-    seed = config.RANDOM_SEED if random_state is None else random_state
-    drop = permutation_importance(fitted, X.iloc[held_rows], y[held_rows], scoring=scoring,
-                                  n_repeats=n_repeats, random_state=seed).importances_mean
-    best = set(np.argsort(-drop, kind="stable")[:n_features])
-    return [c for i, c in enumerate(X.columns) if i in best]
+
+    def __init__(self, threshold: float | None = None):
+        self.threshold = threshold
+
+    def fit(self, X, y=None):
+        self._remember_columns(X)
+        frame = X if isinstance(X, pd.DataFrame) else pd.DataFrame(np.asarray(X), columns=[f"x{i}" for i in range(np.shape(X)[1])])
+        kept = set(filter_columns(frame, self.threshold))
+        self.support_ = np.array([c in kept for c in frame.columns])
+        return self
+
+
+class PermutationSelector(_KeepColumns):
+    """Keep the `n_features` columns that matter most to a model, judged on games it was not fitted on.
+
+    The rows must be in date order, oldest first, as the data is. A copy of `estimator` is fitted on the first
+    1 - `holdout_fraction` of the rows; then each column is shuffled in the last rows and the drop in `scoring`
+    is measured. The columns with the biggest drops are kept. The estimator can be a Pipeline.
+    """
+
+    def __init__(self, estimator, n_features: int = 30, holdout_fraction: float = 0.15, n_repeats: int = 5,
+                 scoring: str = "neg_log_loss", random_state: int | None = None):
+        self.estimator = estimator
+        self.n_features = n_features
+        self.holdout_fraction = holdout_fraction
+        self.n_repeats = n_repeats
+        self.scoring = scoring
+        self.random_state = random_state
+
+    def fit(self, X, y):
+        self._remember_columns(X)
+        n_rows, n_columns = np.shape(X)
+        if not 1 <= self.n_features <= n_columns:
+            raise ValueError(f"n_features must be between 1 and {n_columns}, got {self.n_features}")
+        cut = int(round(n_rows * (1 - self.holdout_fraction)))
+        if not 0 < cut < n_rows:
+            raise ValueError(f"holdout_fraction {self.holdout_fraction} leaves no rows to fit or to judge on")
+        y = np.asarray(y)
+        earlier, later = (X.iloc[:cut], X.iloc[cut:]) if isinstance(X, pd.DataFrame) else (np.asarray(X)[:cut], np.asarray(X)[cut:])
+        fitted = clone(self.estimator).fit(earlier, y[:cut])
+        seed = config.RANDOM_SEED if self.random_state is None else self.random_state
+        self.importances_ = permutation_importance(fitted, later, y[cut:], scoring=self.scoring,
+                                                   n_repeats=self.n_repeats, random_state=seed).importances_mean
+        self.support_ = np.zeros(n_columns, dtype=bool)
+        self.support_[np.argsort(-self.importances_, kind="stable")[: self.n_features]] = True
+        return self

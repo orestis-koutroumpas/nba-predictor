@@ -1,17 +1,19 @@
 import numpy as np
 import pandas as pd
 import pytest
-from sklearn.base import BaseEstimator, ClassifierMixin
+from sklearn.base import BaseEstimator, ClassifierMixin, TransformerMixin, clone
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.feature_selection import RFE
 from sklearn.linear_model import LogisticRegression
-from sklearn.pipeline import make_pipeline
+from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 import config
-from src import selection
+from src import evaluate, selection
+from src.selection import ColumnFilter, PermutationSelector
 
 
-# --- the two filters ---
+# --- the filter functions ---
 
 def test_drop_constant_removes_columns_with_one_value_and_keeps_the_order():
     X = pd.DataFrame({"a": [1, 2, 3], "const": [5, 5, 5], "b": [0.1, 0.2, 0.1], "zero": [0.0, 0.0, 0.0]})
@@ -90,7 +92,65 @@ def test_filter_columns_drops_constants_first_then_near_copies():
     assert selection.filter_columns(X, threshold=0.9) == ["a", "other"]
 
 
-# --- selectors that need a model ---
+# --- ColumnFilter, the filters as a pipeline step ---
+
+def test_column_filter_keeps_the_columns_the_functions_keep_and_their_names():
+    X = correlated_frame()
+    X.insert(0, "const", 1.0)
+    out = ColumnFilter(threshold=0.9).fit_transform(X)
+    assert isinstance(out, pd.DataFrame)
+    assert out.columns.tolist() == ["a", "other"]
+    assert out["a"].tolist() == X["a"].tolist()
+
+
+def test_column_filter_learns_what_to_drop_from_the_rows_it_is_fitted_on_only():
+    train = correlated_frame(seed=0)
+    later = pd.DataFrame({"a": np.arange(5.0), "a_copy": [9.0, 1.0, 5.0, 0.0, 2.0],  # no longer a copy
+                          "a_flipped": 1.0, "other": 2.0})
+    step = ColumnFilter(threshold=0.9).fit(train)
+    assert step.transform(later).columns.tolist() == ["a", "other"]  # decided on the training rows, whatever `later` looks like
+
+
+def test_a_column_constant_in_the_training_rows_is_dropped_even_if_it_varies_later():
+    train = pd.DataFrame({"a": [1.0, 2.0, 3.0, 4.0], "neutral": [0, 0, 0, 0]})
+    later = pd.DataFrame({"a": [5.0, 6.0], "neutral": [0, 1]})
+    assert ColumnFilter().fit(train).transform(later).columns.tolist() == ["a"]
+
+
+def test_column_filter_threshold_defaults_to_the_config_when_it_is_fitted(monkeypatch):
+    X = correlated_frame()
+    monkeypatch.setattr(config, "CORRELATION_THRESHOLD", 0.9999)
+    assert ColumnFilter().fit_transform(X).columns.tolist() == ["a", "a_flipped", "other"]
+
+
+def test_column_filter_works_on_arrays_too():
+    X = correlated_frame().to_numpy()
+    out = ColumnFilter(threshold=0.9).fit_transform(X)
+    assert isinstance(out, np.ndarray) and out.shape == (400, 2)
+
+
+def test_column_filter_reports_the_names_it_kept():
+    step = ColumnFilter(threshold=0.9).fit(correlated_frame())
+    assert step.get_feature_names_out().tolist() == ["a", "other"]
+
+
+def test_a_selector_refuses_data_with_a_different_number_of_columns():
+    step = ColumnFilter().fit(correlated_frame())
+    with pytest.raises(ValueError, match="columns"):
+        step.transform(correlated_frame()[["a", "other"]])
+
+
+def test_a_selector_must_be_fitted_before_it_is_used():
+    from sklearn.exceptions import NotFittedError
+    with pytest.raises(NotFittedError):
+        ColumnFilter().transform(correlated_frame())
+
+
+def test_column_filter_can_be_cloned():
+    assert clone(ColumnFilter(threshold=0.7)).get_params() == {"threshold": 0.7}
+
+
+# --- PermutationSelector ---
 
 def signal_data(n=1500, seed=0, scale=1.0):
     """Three columns that decide the result, five that are noise."""
@@ -102,55 +162,23 @@ def signal_data(n=1500, seed=0, scale=1.0):
     return X, y
 
 
-def test_rfe_keeps_the_columns_that_carry_the_signal():
+def logistic():
+    return make_pipeline(StandardScaler(), LogisticRegression())
+
+
+def test_permutation_selector_keeps_the_columns_that_carry_the_signal():
     X, y = signal_data()
-    assert selection.rfe_select(X, y, LogisticRegression(), n_features=3, step=1) == ["s0", "s1", "s2"]
+    out = PermutationSelector(logistic(), n_features=3).fit_transform(X, y)
+    assert out.columns.tolist() == ["s0", "s1", "s2"]
 
 
-def test_rfe_works_with_a_forest_too():
+def test_permutation_selector_works_with_a_forest_as_well():
     X, y = signal_data()
     forest = RandomForestClassifier(n_estimators=60, min_samples_leaf=10, random_state=0)
-    assert selection.rfe_select(X, y, forest, n_features=3, step=1) == ["s0", "s1", "s2"]
+    assert PermutationSelector(forest, n_features=3).fit_transform(X, y).columns.tolist() == ["s0", "s1", "s2"]
 
 
-def test_rfe_is_not_fooled_by_the_units_of_a_column():
-    X, y = signal_data(scale=0.001)  # the useful columns are tiny, so their raw coefficients would be huge
-    X["noise0"] *= 1000
-    assert selection.rfe_select(X, y, LogisticRegression(), n_features=3, step=1) == ["s0", "s1", "s2"]
-
-
-def test_rfe_returns_the_requested_number_in_the_original_order():
-    X, y = signal_data()
-    kept = selection.rfe_select(X, y, LogisticRegression(), n_features=5, step=2)
-    assert len(kept) == 5
-    assert kept == [c for c in X.columns if c in kept]
-
-
-def test_rfe_leaves_the_estimator_it_is_given_unfitted():
-    X, y = signal_data()
-    model = LogisticRegression()
-    selection.rfe_select(X, y, model, n_features=3)
-    assert not hasattr(model, "coef_")
-
-
-@pytest.mark.parametrize("n", [0, 9, -1])
-def test_a_column_count_outside_the_range_is_an_error(n):
-    X, y = signal_data()
-    with pytest.raises(ValueError, match="n_features"):
-        selection.rfe_select(X, y, LogisticRegression(), n_features=n)
-
-
-def seasons_for(n):
-    return np.repeat(["2010-11", "2011-12", "2012-13"], n // 3)
-
-
-def test_permutation_selection_keeps_the_columns_that_carry_the_signal():
-    X, y = signal_data()
-    model = make_pipeline(StandardScaler(), LogisticRegression())
-    assert selection.permutation_select(X, y, seasons_for(len(X)), model, n_features=3) == ["s0", "s1", "s2"]
-
-
-def test_permutation_selection_fits_on_the_earlier_seasons_and_judges_on_the_last():
+def test_permutation_selector_fits_on_the_earlier_rows_and_judges_on_the_last_ones():
     class Spy(BaseEstimator, ClassifierMixin):
         fitted_on, judged_on = [], []
 
@@ -163,24 +191,106 @@ def test_permutation_selection_fits_on_the_earlier_seasons_and_judges_on_the_las
             Spy.judged_on.append(len(X))
             return np.full((len(X), 2), 0.5)
 
-    X, y = signal_data(n=900)
-    selection.permutation_select(X, y, seasons_for(900), Spy(), n_features=2, n_repeats=2)
-    assert Spy.fitted_on == [600]             # two seasons of three
-    assert set(Spy.judged_on) == {300}        # only the last season is ever scored
+    X, y = signal_data(n=1000)
+    PermutationSelector(Spy(), n_features=2, holdout_fraction=0.2, n_repeats=2).fit(X, y)
+    assert Spy.fitted_on == [800]
+    assert set(Spy.judged_on) == {200}
 
 
-def test_permutation_selection_needs_a_season_to_fit_on_and_one_to_judge_on():
-    X, y = signal_data(n=300)
-    with pytest.raises(ValueError, match="two seasons"):
-        selection.permutation_select(X, y, ["2010-11"] * 300, LogisticRegression(), n_features=2)
-
-
-def test_permutation_selection_is_repeatable_and_leaves_the_model_unfitted():
+def test_permutation_selector_returns_the_requested_number_in_the_original_order():
     X, y = signal_data()
-    model = make_pipeline(StandardScaler(), LogisticRegression())
-    first = selection.permutation_select(X, y, seasons_for(len(X)), model, n_features=4)
-    assert first == selection.permutation_select(X, y, seasons_for(len(X)), model, n_features=4)
+    out = PermutationSelector(logistic(), n_features=5).fit_transform(X, y)
+    assert out.shape[1] == 5
+    assert out.columns.tolist() == [c for c in X.columns if c in out.columns]
+
+
+def test_permutation_selector_is_repeatable_and_leaves_the_estimator_unfitted():
+    X, y = signal_data()
+    model = logistic()
+    a = PermutationSelector(model, n_features=4).fit(X, y).support_
+    b = PermutationSelector(model, n_features=4).fit(X, y).support_
+    assert (a == b).all()
     assert not hasattr(model[-1], "coef_")
+
+
+@pytest.mark.parametrize("n", [0, 9, -1])
+def test_permutation_selector_rejects_a_column_count_outside_the_range(n):
+    X, y = signal_data(n=300)
+    with pytest.raises(ValueError, match="n_features"):
+        PermutationSelector(logistic(), n_features=n).fit(X, y)
+
+
+@pytest.mark.parametrize("fraction", [0.0, 1.0])
+def test_permutation_selector_needs_rows_to_fit_on_and_rows_to_judge_on(fraction):
+    X, y = signal_data(n=300)
+    with pytest.raises(ValueError, match="holdout_fraction"):
+        PermutationSelector(logistic(), n_features=2, holdout_fraction=fraction).fit(X, y)
+
+
+def test_permutation_selector_works_on_arrays_and_keeps_positions():
+    X, y = signal_data()
+    out = PermutationSelector(logistic(), n_features=3).fit(X.to_numpy(), y)
+    assert out.get_feature_names_out().tolist() == ["x0", "x1", "x2"]
+    assert out.transform(X.to_numpy()).shape == (len(X), 3)
+
+
+# --- as steps of a Pipeline ---
+
+def full_pipeline(selector):
+    return Pipeline([("filter", ColumnFilter()), ("scale", StandardScaler()), ("select", selector),
+                     ("model", LogisticRegression())])
+
+
+def test_rfe_inside_a_pipeline_keeps_the_columns_that_carry_the_signal():
+    X, y = signal_data()
+    X["copy"] = X["s0"] * 2 + 1       # a near-copy, which the filter removes before RFE sees it
+    X["const"] = 1.0
+    pipe = full_pipeline(RFE(LogisticRegression(), n_features_to_select=3, step=1)).fit(X, y)
+    assert pipe["filter"].get_feature_names_out().tolist() == [c for c in X.columns if c not in ("copy", "const")]
+    assert pipe["select"].support_.sum() == 3
+    assert pipe["filter"].get_feature_names_out()[pipe["select"].support_].tolist() == ["s0", "s1", "s2"]
+
+
+def test_the_whole_pipeline_predicts_probabilities_for_a_full_row():
+    X, y = signal_data()
+    pipe = full_pipeline(PermutationSelector(logistic(), n_features=3)).fit(X.iloc[:1000], y[:1000])
+    proba = pipe.predict_proba(X.iloc[1000:])
+    assert proba.shape == (500, 2) and np.allclose(proba.sum(axis=1), 1)
+
+
+def test_the_selection_steps_are_refitted_on_the_training_rows_of_every_fold(monkeypatch):
+    monkeypatch.setattr(config, "FIRST_VALIDATION_SEASON", "2013-14")
+
+    class Recorder(BaseEstimator, TransformerMixin):
+        seen = []
+
+        def fit(self, X, y=None):
+            Recorder.seen.append(len(X))
+            return self
+
+        def transform(self, X):
+            return X
+
+    rows = pd.DataFrame({"season": [s for s in ["2010-11", "2011-12", "2012-13", "2013-14", "2014-15", "2015-16"] for _ in range(100)],
+                         "game_id": range(600), "x": np.random.default_rng(0).normal(size=600),
+                         "home_win": np.random.default_rng(1).integers(0, 2, 600)})
+    Recorder.seen = []
+    model = Pipeline([("select", Recorder()), ("model", LogisticRegression())])
+    evaluate.score_model(model, rows, ["x"])
+    assert Recorder.seen == [300, 400, 500]  # the training rows of each fold, nothing from its validation season
+
+
+def test_a_selection_pipeline_goes_through_score_model_and_beats_the_home_rate(monkeypatch):
+    monkeypatch.setattr(config, "FIRST_VALIDATION_SEASON", "2013-14")
+    X, y = signal_data(n=2400)
+    X["season"] = np.repeat([f"20{10 + i}-{11 + i}" for i in range(6)], 400)
+    X["game_id"] = range(len(X))
+    X["home_win"] = y
+    pipe = full_pipeline(RFE(LogisticRegression(), n_features_to_select=3, step=1))
+    inputs = [c for c in X.columns if c not in ("season", "game_id", "home_win")]
+    scored = evaluate.score_model(pipe, X, inputs)
+    baseline = evaluate.score_model(evaluate.AlwaysHome(), X, inputs)
+    assert scored.loc[scored["season"] == "mean", "log_loss"].iloc[0] < baseline.loc[baseline["season"] == "mean", "log_loss"].iloc[0] - 0.05
 
 
 def test_the_selection_module_does_not_depend_on_the_training_module():
