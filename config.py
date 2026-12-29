@@ -73,5 +73,64 @@ CORRELATION_THRESHOLD = 0.9          # of two columns with a higher absolute cor
 EARLY_SEASON_GAMES = 10              # a game is "early season" if either team has played fewer games than this
 CALIBRATION_BINS = 10                # bins of the calibration table
 
+# --- Training ---
+SEARCH_ITERATIONS = 40               # settings the random search tries per model
+SEARCH_ITERATIONS_BY_MODEL = {"random_forest": 15}  # fewer for the slow ones
+CALIBRATION_SPLITS = 3               # time-ordered splits of the training rows the calibrator learns from
+CALIBRATION_MIN_GAIN = 0.0005        # a calibrated version is kept only if it lowers the mean log loss by more than this
+N_JOBS = -1                          # cores used by the search and the fold scoring (-1 = all)
+
+# Selection steps (see src/train.py): RFE driven by a logistic regression, or a small forest's top columns
+SELECT_COLUMNS = 30                  # columns a selection step keeps before the search changes it
+RFE_STEP = 5                         # columns RFE drops at a time
+RFE_MODEL = {"alpha": 20, "max_iter": 2000}
+SELECTOR_FOREST = {"n_estimators": 100, "min_samples_leaf": 50, "max_features": "sqrt"}
+
+# Starting settings of each model, before the search. Names are the scikit-learn parameter names.
+MODEL_SETTINGS = {
+    "logreg": {"alpha": 20, "max_iter": 2000},          # alpha = 1/C
+    "naive_bayes": {},
+    "random_forest": {"n_estimators": 150, "min_samples_leaf": 20, "max_features": "sqrt"},
+    "boosting": {"max_iter": 200, "learning_rate": 0.03, "max_depth": 3, "min_samples_leaf": 100},
+    "mlp": {"hidden_layer_sizes": (32,), "alpha": 1.0, "max_iter": 500, "early_stopping": True},
+}
+
+# What the random search draws from, per model.
+#   a list               one of these values
+#   ("log", low, high)   log-uniform between low and high
+#   ("int", low, high)   a whole number from low up to high - 1
+# "select" is the number of columns the selection step keeps; None means no selection.
+SEARCH_SPACES = {
+    "logreg": {
+        "select": [15, 30, 50, None],
+        "alpha": ("log", 1, 1000),                       # C from 0.001 to 1
+        "l1_ratio": [0.0, 1.0],                          # L2 or L1
+    },
+    "naive_bayes": {
+        "select": [15, 30, 50, None],
+        "var_smoothing": ("log", 1e-9, 1e-1),
+    },
+    "random_forest": {
+        "select": [15, 30, 50, None],
+        "min_samples_leaf": ("int", 5, 150),
+        "max_features": ["sqrt", 0.2, 0.33, 0.5],
+        "max_depth": [None, 8, 12, 16],
+    },
+    "boosting": {
+        "select": [15, 30, 50, None],
+        "learning_rate": ("log", 0.01, 0.2),
+        "max_iter": ("int", 100, 600),
+        "max_depth": [2, 3, 4, 6],
+        "min_samples_leaf": ("int", 20, 300),
+        "l2_regularization": ("log", 1e-3, 10),
+    },
+    "mlp": {
+        "select": [15, 30, 50, None],
+        "hidden_layer_sizes": [(16,), (32,), (64,), (32, 16)],
+        "alpha": ("log", 1e-2, 1e2),
+        "learning_rate_init": ("log", 1e-4, 1e-2),
+    },
+}
+
 # --- Simulation ---
 N_SIMULATIONS = None
