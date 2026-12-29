@@ -85,13 +85,14 @@ K-factor, home-court advantage, and regression to the mean between seasons shoul
 
 Dataset is modest (~1,200 games per season) with many correlated features.
 
-**Proposal:**
+**Built in #20:**
 
-1. Drop near-duplicate (highly correlated) features
-2. Compare feature *groups* via ablation (Elo only, + rolling form, + rest/schedule, + advanced stats)
-3. Confirm with permutation importance or L1 logistic regression on validation data
-4. Use time-aware CV (expanding window by season), never random folds
-5. Save the final feature list to `models/` so `predict.py` uses exactly the same features
+1. `ColumnFilter`, the first step of a model's Pipeline, drops constant columns (`neutral_site` is constant in training) and near-copies: absolute correlation above 0.9, the first column of a pair stays. On the training seasons 233 inputs become 168.
+2. Model-based selection as the next Pipeline step: scikit-learn's RFE for models with coefficients or importances, `SelectFromModel` with a random forest for the others (boosting). Each model gets its own list.
+3. Because the steps are inside the Pipeline, they are refitted on the training rows of every fold. Validation is an expanding window by season, never random folds (`evaluate.season_folds`).
+4. Save the final feature list to `models/` so `predict.py` uses exactly the same features (with the models, #21).
+
+Comparing feature *groups* (Elo only, + rolling form, + rest/schedule, + advanced stats) is a notebook experiment in #22.
 
 Selection uses train and validation seasons only, never the test season.
 
@@ -108,8 +109,9 @@ Fit calibration in `train.py` (on validation data); `evaluate.py` only reports r
 | elo.py                  | [@orestis-koutroumpas](https://github.com/orestis-koutroumpas) | Done |
 | rolling.py              | [@Nikos25K](https://github.com/Nikos25K) | Done |
 | features.py             | [@orestis-koutroumpas](https://github.com/orestis-koutroumpas) | Done |
-| selection.py            |       |        |
-| train.py, evaluate.py   |       |        |
+| selection.py            | [@orestis-koutroumpas](https://github.com/orestis-koutroumpas) | Done |
+| evaluate.py             | [@orestis-koutroumpas](https://github.com/orestis-koutroumpas) | Done |
+| train.py                | [@Nikos25K](https://github.com/Nikos25K) | To do |
 | predict.py, simulate.py |       |        |
 | app.py                  |       |        |
 | report                  |       |        |
@@ -125,3 +127,6 @@ Fit calibration in `train.py` (on validation data); `evaluate.py` only reports r
 | 2026-12-16 | Warm-up 2000-01 to 2004-05, train 2005-06 to 2022-23, validation 2023-24 and 2024-25, test 2025-26 | orestis-koutroumpas |
 | 2026-12-20 | Head-to-head covers the current and previous season only, computed in `rolling.py` | orestis-koutroumpas |
 | 2026-12-20 | Each team gets its current win or loss streak of the season (`home_streak`, `away_streak`, `diff_streak`) | orestis-koutroumpas |
+| 2026-12-28 | Models are compared by log loss; the Brier score, ROC AUC and accuracy are reported next to it | orestis-koutroumpas |
+| 2026-12-28 | Validation is an expanding window by season: seven folds, 2018-19 to 2024-25, each trained on every earlier season from 2005-06. The test season is in no fold | orestis-koutroumpas |
+| 2026-12-28 | Features are chosen by two model-free filters (constant columns, near-copies above 0.9 correlation), then RFE or a forest-based `SelectFromModel` for each model, always on training rows only | orestis-koutroumpas |

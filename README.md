@@ -85,6 +85,8 @@ The split is **chronological**, never random, so the models are always evaluated
 
 Features for every game in every season are built "up to that game", as described above.
 
+Models are validated with an **expanding window by season**: each season from 2018-19 to 2024-25 is scored by a model fitted on every season before it (seven folds, `VALIDATION_FOLDS` in `config.py`). The test season is in no fold.
+
 ### Models
 
 Models will be compared from simple to complex:
@@ -99,11 +101,14 @@ Probabilities will be **calibrated** (e.g. Platt scaling or isotonic regression)
 
 ### Evaluation
 
-- **Accuracy**
-- **Log loss** and **Brier score** (quality of probabilities)
+- **Log loss** decides which model is better; the others are reported next to it
+- **Brier score** (quality of probabilities)
 - **ROC AUC**
-- **Calibration curves**
+- **Accuracy**
+- **Calibration table** (predicted against actual home win rate)
 - Comparison against baselines and, where possible, accuracy over the course of the season (early-season vs. late-season games)
+
+The two baselines on the seven validation seasons (mean, with the current Elo settings): always picking the home team has a log loss of 0.6885 and an accuracy of 55.7%, Elo alone 0.6376 and 64.0%. `python -m src.evaluate` prints them, season by season.
 
 For reference, always picking the home team is typically right around 58-60% of the time, and strong public models usually land in the mid-60s. Results here will be reported honestly, including negative findings.
 
@@ -142,6 +147,8 @@ src/clean.py        # one row per game, one file per season
 src/elo.py          # Elo ratings before every game
 src/rolling.py      # rolling stats, form and rest before every game
 src/features.py     # the final table for the models
+src/selection.py    # the column filter step for the model pipelines
+src/evaluate.py     # metrics, validation folds, baselines
 src/plots.py        # plotting functions
 notebooks/          # exploratory analysis
 tests/              # tests, including the leakage checks
@@ -178,12 +185,13 @@ python -m src.clean      # data/processed/games_<season>.csv, one row per game
 python -m src.elo        # adds home_elo and away_elo to the season files
 python -m src.rolling    # adds the rolling stats, form and rest columns
 python -m src.features   # data/processed/features.csv, the table for the models
+python -m src.evaluate   # scores of the two baselines on the validation seasons
 
 python -m pytest         # tests
 ```
 
 `src.clean` rewrites the season files, so run `elo`, `rolling` and `features` again after it.
-The next steps (feature selection, training, evaluation, simulation and the app) are not written yet.
+The next steps (training, simulation and the app) are not written yet.
 
 ## Roadmap
 
@@ -191,7 +199,7 @@ The next steps (feature selection, training, evaluation, simulation and the app)
 - [x] Data collection pipeline
 - [x] Exploratory data analysis
 - [x] Feature engineering with leakage tests
-- [ ] Baseline models (home team, Elo)
+- [x] Baseline models (home team, Elo)
 - [ ] ML models and hyperparameter tuning
 - [ ] Probability calibration
 - [ ] Final evaluation on the test season

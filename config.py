@@ -65,5 +65,13 @@ MIN_GAMES_IN_WINDOW = None
 WARMUP_SEASONS = ["2000-01", "2001-02", "2002-03", "2003-04", "2004-05"]  # left out of features.csv
 FEATURE_FILL_REGRESSION = 0.25  # empty windows at a season opener: last season's value, this share pulled to the league average
 
+# --- Evaluation and feature selection ---
+# Each season below is validated by a model fitted on every season before it (expanding window, back to
+# 2005-06). All of them lie in the training and validation seasons above; the test season is in no fold.
+VALIDATION_FOLDS = ["2018-19", "2019-20", "2020-21", "2021-22", "2022-23", "2023-24", "2024-25"]
+CORRELATION_THRESHOLD = 0.9          # of two columns with a higher absolute correlation, only the first is kept
+EARLY_SEASON_GAMES = 10              # a game is "early season" if either team has played fewer games than this
+CALIBRATION_BINS = 10                # bins of the calibration table
+
 # --- Simulation ---
 N_SIMULATIONS = None
