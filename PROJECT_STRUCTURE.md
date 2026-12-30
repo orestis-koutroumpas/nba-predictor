@@ -88,9 +88,9 @@ Dataset is modest (~1,200 games per season) with many correlated features.
 **Built in #20:**
 
 1. `ColumnFilter`, the first step of a model's Pipeline, drops constant columns (`neutral_site` is constant in training) and near-copies: absolute correlation above 0.9, the first column of a pair stays. On the training seasons 233 inputs become 168.
-2. Model-based selection as the next Pipeline step: scikit-learn's RFE for models with coefficients or importances, `SelectFromModel` with a random forest for the others (boosting). Each model gets its own list.
+2. Model-based selection as the next Pipeline step: scikit-learn's RFE for models with coefficients or importances, `SelectFromModel` with a random forest for the others (boosting). Each model gets its own list. In #21 the random forest also uses `SelectFromModel` (RFE with a forest is too slow), and the number of columns kept (15, 30, 50 or no selection) is one of the settings the search tunes.
 3. Because the steps are inside the Pipeline, they are refitted on the training rows of every fold. Validation is an expanding window by season, never random folds (`evaluate.season_folds`).
-4. Save the final feature list to `models/` so `predict.py` uses exactly the same features (with the models, #21).
+4. Save the final feature list to `models/` so `predict.py` uses exactly the same features. Done in #21: every `models/<model>.json` lists the columns its model uses.
 
 Comparing feature *groups* (Elo only, + rolling form, + rest/schedule, + advanced stats) is a notebook experiment in #22.
 
@@ -98,7 +98,9 @@ Selection uses train and validation seasons only, never the test season.
 
 ### 6. Calibration placement
 
-Fit calibration in `train.py` (on validation data); `evaluate.py` only reports results.
+Fit calibration in `train.py`; `evaluate.py` only reports results.
+
+**Built in #21:** `TimeCalibrated` cuts the training rows of a fold into consecutive blocks, predicts each block with a copy of the model fitted on the blocks before it, and learns a sigmoid (Platt) or isotonic calibrator from those predictions. The model is then refitted on all the training rows. So the calibrator never sees the validation season either. A calibrated version is kept only if it lowers the mean validation log loss by more than `CALIBRATION_MIN_GAIN` (0.0005).
 
 ## Task Split (to fill in)
 
@@ -111,7 +113,7 @@ Fit calibration in `train.py` (on validation data); `evaluate.py` only reports r
 | features.py             | [@orestis-koutroumpas](https://github.com/orestis-koutroumpas) | Done |
 | selection.py            | [@orestis-koutroumpas](https://github.com/orestis-koutroumpas) | Done |
 | evaluate.py             | [@orestis-koutroumpas](https://github.com/orestis-koutroumpas) | Done |
-| train.py                | [@Nikos25K](https://github.com/Nikos25K) | To do |
+| train.py                | [@Nikos25K](https://github.com/Nikos25K) | Done |
 | predict.py, simulate.py |       |        |
 | app.py                  |       |        |
 | report                  |       |        |
@@ -130,3 +132,5 @@ Fit calibration in `train.py` (on validation data); `evaluate.py` only reports r
 | 2026-12-28 | Models are compared by log loss; the Brier score, ROC AUC and accuracy are reported next to it | orestis-koutroumpas |
 | 2026-12-28 | Validation is an expanding window by season: seven folds, 2018-19 to 2024-25, each trained on every earlier season from 2005-06. The test season is in no fold | orestis-koutroumpas |
 | 2026-12-28 | Features are chosen by two model-free filters (constant columns, near-copies above 0.9 correlation), then RFE or a forest-based `SelectFromModel` for each model, always on training rows only | orestis-koutroumpas |
+| 2026-12-30 | Models: logistic regression, Gaussian naive Bayes, random forest, `HistGradientBoostingClassifier` (instead of XGBoost or LightGBM, no new library) and an MLP. Each is tuned with a random search (40 settings, 15 for the random forest) on the seven validation folds, by log loss. Starting settings and search ranges are in `config.py` | Nikos25K |
+| 2026-12-30 | Calibration is fitted in `train.py` on later games inside the training rows (sigmoid or isotonic), and kept only if it lowers the mean log loss by more than 0.0005. Soft voting is scored from the same validation probabilities and decided in #22 | Nikos25K |

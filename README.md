@@ -89,15 +89,32 @@ Models are validated with an **expanding window by season**: each season from 20
 
 ### Models
 
-Models will be compared from simple to complex:
+Models are compared from simple to complex, all on the same seven validation folds:
 
 - **Baselines:** always predict home team; Elo-only prediction.
-- **Logistic Regression**
+- **Logistic Regression** (L1 or L2)
+- **Naive Bayes** (Gaussian)
 - **Random Forest**
-- **Gradient Boosting** (XGBoost / LightGBM)
-- **Neural network** (optional)
+- **Gradient Boosting** (scikit-learn's `HistGradientBoostingClassifier`, so no extra library)
+- **Neural network** (scikit-learn's `MLPClassifier`)
 
-Probabilities will be **calibrated** (e.g. Platt scaling or isotonic regression) because the simulation depends on reliable win probabilities, not just correct labels.
+Each model is a scikit-learn Pipeline that takes the full row of inputs: the column filter, a scaler where the model needs one, a selection step (RFE, or a small forest for the tree models), then the model. Its settings, including how many columns the selection keeps, are tuned with a random search on the validation folds (`src/train.py`, ranges in `config.py`).
+
+Probabilities are **calibrated** (Platt scaling or isotonic regression, learnt from later games inside the training seasons) because the simulation depends on reliable win probabilities, not just correct labels. A calibrated version is kept only when it lowers the log loss.
+
+Mean of the seven validation seasons:
+
+| Model                     | Log loss | Accuracy |
+| ------------------------- | -------- | -------- |
+| Logistic regression       | 0.6229   | 64.9%    |
+| Neural network            | 0.6246   | 65.0%    |
+| Gradient boosting         | 0.6255   | 64.8%    |
+| Random forest             | 0.6265   | 64.8%    |
+| Naive Bayes               | 0.6338   | 64.1%    |
+| Elo only (baseline)       | 0.6376   | 64.0%    |
+| Always home (baseline)    | 0.6885   | 55.7%    |
+
+The final model is chosen from these results in #22 and tested once on 2025-26 in #23.
 
 ### Evaluation
 
@@ -141,7 +158,7 @@ A web app (planned stack: **Streamlit**) with these views:
 ## Project Structure
 
 ```
-config.py           # seasons, paths, Elo, rolling and feature settings
+config.py           # seasons, paths, Elo, rolling, feature and training settings
 src/download.py     # downloads the seasons into data/raw
 src/clean.py        # one row per game, one file per season
 src/elo.py          # Elo ratings before every game
@@ -149,6 +166,7 @@ src/rolling.py      # rolling stats, form and rest before every game
 src/features.py     # the final table for the models
 src/selection.py    # the column filter step for the model pipelines
 src/evaluate.py     # metrics, validation folds, baselines
+src/train.py        # model pipelines, tuning, calibration, saved models in models/
 src/plots.py        # plotting functions
 notebooks/          # exploratory analysis
 tests/              # tests, including the leakage checks
@@ -186,12 +204,14 @@ python -m src.elo        # adds home_elo and away_elo to the season files
 python -m src.rolling    # adds the rolling stats, form and rest columns
 python -m src.features   # data/processed/features.csv, the table for the models
 python -m src.evaluate   # scores of the two baselines on the validation seasons
+python -m src.train      # tunes and scores every model, saves them in models/ (about 50 minutes on 4 cores)
 
 python -m pytest         # tests
 ```
 
 `src.clean` rewrites the season files, so run `elo`, `rolling` and `features` again after it.
-The next steps (training, simulation and the app) are not written yet.
+`python -m src.train --models logreg boosting --iterations 10` runs a shorter search on some of the models.
+The next steps (prediction, simulation and the app) are not written yet.
 
 ## Roadmap
 
@@ -200,8 +220,8 @@ The next steps (training, simulation and the app) are not written yet.
 - [x] Exploratory data analysis
 - [x] Feature engineering with leakage tests
 - [x] Baseline models (home team, Elo)
-- [ ] ML models and hyperparameter tuning
-- [ ] Probability calibration
+- [x] ML models and hyperparameter tuning
+- [x] Probability calibration
 - [ ] Final evaluation on the test season
 - [ ] Season simulation engine
 - [ ] Streamlit app
