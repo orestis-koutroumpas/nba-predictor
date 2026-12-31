@@ -8,10 +8,15 @@ DATA_PROCESSED = ROOT / "data" / "processed"
 DATA_PREDICTIONS = ROOT / "data" / "predictions"
 DATA_SIMULATIONS = ROOT / "data" / "simulations"
 MODELS_DIR = ROOT / "models"
+RUNS_DIR = MODELS_DIR / "runs"                  # one folder per training run, never overwritten
 FIGURES_DIR = ROOT / "report" / "figures"
 
 # --- Reproducibility ---
 RANDOM_SEED = 42
+
+# --- Logging ---
+LOG_FORMAT = "%(asctime)s %(levelname)s %(message)s"
+LOG_DATE_FORMAT = "%H:%M:%S"
 
 # --- Download ---
 DOWNLOAD_FIRST_SEASON = "2000-01"
@@ -78,6 +83,7 @@ SEARCH_ITERATIONS = 40               # settings the random search tries per mode
 SEARCH_ITERATIONS_BY_MODEL = {"random_forest": 15}  # fewer for the slow ones
 CALIBRATION_SPLITS = 3               # time-ordered splits of the training rows the calibrator learns from
 CALIBRATION_MIN_GAIN = 0.0005        # a calibrated version is kept only if it lowers the mean log loss by more than this
+PROBABILITY_CLIP = 1e-3              # calibrated probabilities are kept between this and 1 minus this: log loss is unlimited at exactly 0 or 1
 N_JOBS = -1                          # cores used by the search and the fold scoring (-1 = all)
 
 # Selection steps (see src/train.py): RFE driven by a logistic regression, or a small forest's top columns
@@ -86,13 +92,51 @@ RFE_STEP = 5                         # columns RFE drops at a time
 RFE_MODEL = {"alpha": 20, "max_iter": 2000}
 SELECTOR_FOREST = {"n_estimators": 100, "min_samples_leaf": 50, "max_features": "sqrt"}
 
+# The models, and how each one chooses its columns (see src/train.py and src/selection.py):
+#   "rfe"     a scaler, then RFE driven by a logistic regression
+#   "forest"  no scaler, then the top columns of a small random forest
+MODEL_SELECTION = {
+    "logreg": "rfe",
+    "naive_bayes": "rfe",
+    "random_forest": "forest",
+    "boosting": "forest",
+    "mlp": "rfe",
+}
+
+# The scikit-learn class of each model, as "module.ClassName". It must give probabilities (predict_proba).
+# To add a model, give it a line here and in MODEL_SELECTION, then its MODEL_SETTINGS and SEARCH_SPACES below.
+MODEL_CLASSES = {
+    "logreg": "sklearn.linear_model.LogisticRegression",
+    "naive_bayes": "sklearn.naive_bayes.GaussianNB",
+    "random_forest": "sklearn.ensemble.RandomForestClassifier",
+    "boosting": "sklearn.ensemble.HistGradientBoostingClassifier",
+    "mlp": "sklearn.neural_network.MLPClassifier",
+}
+
 # Starting settings of each model, before the search. Names are the scikit-learn parameter names.
 MODEL_SETTINGS = {
-    "logreg": {"alpha": 20, "max_iter": 2000},          # alpha = 1/C
+    "logreg": {
+        "alpha": 20, 
+        "max_iter": 2000
+        },          # alpha = 1/C
     "naive_bayes": {},
-    "random_forest": {"n_estimators": 150, "min_samples_leaf": 20, "max_features": "sqrt"},
-    "boosting": {"max_iter": 200, "learning_rate": 0.03, "max_depth": 3, "min_samples_leaf": 100},
-    "mlp": {"hidden_layer_sizes": (32,), "alpha": 1.0, "max_iter": 500, "early_stopping": True},
+    "random_forest": {
+        "n_estimators": 150, 
+        "min_samples_leaf": 20, 
+        "max_features": "sqrt"
+        },
+    "boosting": {
+        "max_iter": 200, 
+        "learning_rate": 0.03, 
+        "max_depth": 3, 
+        "min_samples_leaf": 100
+        },
+    "mlp": {
+        "hidden_layer_sizes": (32,), 
+        "alpha": 1.0, 
+        "max_iter": 500, 
+        "early_stopping": True
+        },
 }
 
 # What the random search draws from, per model.

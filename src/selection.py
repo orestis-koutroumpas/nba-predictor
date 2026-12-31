@@ -17,15 +17,24 @@ game it will later be scored on:
         ("model",  HistGradientBoostingClassifier()),
     ])
 
-The only step scikit-learn does not have is the filter for near-copies, so that is the one thing here:
-    ColumnFilter   drops constant columns, then one of each group of near-copies
-
-Its building blocks are plain functions that return the names to keep, in their original order:
-    drop_constant, drop_correlated, filter_columns
+Everything about which columns a model uses is here:
+    ColumnFilter     drops constant columns, then one of each group of near-copies. It is the one step
+                     scikit-learn does not have. Its building blocks are plain functions that return the
+                     names to keep, in their original order: drop_constant, drop_correlated, filter_columns
+    rfe, forest_selector
+                     the two selection steps the models use, with the sizes and settings from config.py:
+                     RFE driven by a logistic regression (after a scaler), or the top columns of a small
+                     forest (no scaler needed)
+    kept_columns     the input columns a fitted model really uses
+    KeepColumns, with_fixed_columns
+                     the final refit: a model that uses exactly a saved list of columns and selects nothing again
 """
 import numpy as np
 import pandas as pd
-from sklearn.base import BaseEstimator, TransformerMixin
+from sklearn.base import BaseEstimator, TransformerMixin, clone
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.feature_selection import RFE, SelectFromModel
+from sklearn.linear_model import LogisticRegression
 from sklearn.utils.validation import check_is_fitted
 
 import config
@@ -87,3 +96,65 @@ class ColumnFilter(BaseEstimator, TransformerMixin):
         check_is_fitted(self, "support_")
         names = self.names_in_ if input_features is None else input_features
         return np.asarray(names, dtype=object)[self.support_]
+
+
+# --- The selection steps the models use ---
+
+def rfe(n_features: int) -> RFE:
+    """RFE driven by a logistic regression: drops the weakest columns, config.RFE_STEP at a time, until `n_features` are left.
+
+    It needs scaled inputs, so it goes after the scaler.
+    """
+    return RFE(LogisticRegression(**config.RFE_MODEL), n_features_to_select=n_features, step=config.RFE_STEP)
+
+
+def forest_selector(n_features: int) -> SelectFromModel:
+    """Keep the `n_features` columns a small random forest values most. Works without scaling."""
+    forest = RandomForestClassifier(**config.SELECTOR_FOREST, n_jobs=1, random_state=config.RANDOM_SEED)
+    return SelectFromModel(forest, max_features=n_features, threshold=-np.inf)
+
+
+# --- Fixed columns, for the final refit ---
+
+class KeepColumns(BaseEstimator, TransformerMixin):
+    """Keep a fixed list of columns. Used instead of the filter and selection steps once they are decided."""
+
+    def __init__(self, columns=None):
+        self.columns = columns
+
+    def fit(self, X, y=None):
+        missing = [c for c in self.columns if c not in X.columns]
+        if missing:
+            raise KeyError(f"columns missing from the input: {missing}")
+        return self
+
+    def transform(self, X):
+        return X[list(self.columns)]
+
+    def get_feature_names_out(self, input_features=None):
+        return np.asarray(self.columns, dtype=object)
+
+
+def pipeline_of(model):
+    """The Pipeline inside `model`: `model.pipeline` for a wrapper such as train.TimeCalibrated, else `model` itself."""
+    return getattr(model, "pipeline", model)
+
+
+def kept_columns(model) -> list[str]:
+    """The input columns a fitted model really uses, after its filter and selection steps."""
+    pipeline = pipeline_of(model)
+    names = pipeline["filter"].get_feature_names_out()
+    select = pipeline.named_steps.get("select", "passthrough")
+    if select != "passthrough":
+        names = names[select.get_support()]
+    return [str(c) for c in names]
+
+
+def with_fixed_columns(model, columns: list[str]):
+    """An unfitted copy of `model` that uses exactly `columns`, without filtering or selecting again.
+
+    This is what the final refit (#23) uses: the columns chosen on the development seasons stay fixed.
+    """
+    model = clone(model)
+    pipeline_of(model).set_params(filter=KeepColumns(list(columns)), select="passthrough", memory=None)
+    return model

@@ -164,9 +164,9 @@ src/clean.py        # one row per game, one file per season
 src/elo.py          # Elo ratings before every game
 src/rolling.py      # rolling stats, form and rest before every game
 src/features.py     # the final table for the models
-src/selection.py    # the column filter step for the model pipelines
+src/selection.py    # which columns a model uses: the column filter, RFE and forest selection, fixed columns
 src/evaluate.py     # metrics, validation folds, baselines
-src/train.py        # model pipelines, tuning, calibration, saved models in models/
+src/train.py        # model pipelines, tuning, calibration
 src/plots.py        # plotting functions
 notebooks/          # exploratory analysis
 tests/              # tests, including the leakage checks
@@ -204,13 +204,13 @@ python -m src.elo        # adds home_elo and away_elo to the season files
 python -m src.rolling    # adds the rolling stats, form and rest columns
 python -m src.features   # data/processed/features.csv, the table for the models
 python -m src.evaluate   # scores of the two baselines on the validation seasons
-python -m src.train      # tunes and scores every model, saves them in models/ (about 50 minutes on 4 cores)
+python -m src.train      # tunes and scores every model, saves them in a new folder models/runs/<time>/ (about 20 minutes on 4 cores)
 
 python -m pytest         # tests
 ```
 
 `src.clean` rewrites the season files, so run `elo`, `rolling` and `features` again after it.
-`python -m src.train --models logreg boosting --iterations 10` runs a shorter search on some of the models.
+`python -m src.train --models logreg boosting --iterations 10 --label short` runs a shorter search on some of the models. Every run has its own folder and never overwrites an earlier one. Each run also draws its charts (calibration, log loss by season, the search, ROC and more) in its `figures/` folder.
 The next steps (prediction, simulation and the app) are not written yet.
 
 ## Roadmap
