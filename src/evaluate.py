@@ -16,6 +16,7 @@ import logging
 
 import numpy as np
 import pandas as pd
+from joblib import Parallel, delayed
 from sklearn.base import BaseEstimator, ClassifierMixin, clone
 from sklearn.metrics import accuracy_score, brier_score_loss, log_loss, roc_auc_score
 
@@ -25,6 +26,7 @@ from src import features
 log = logging.getLogger(__name__)
 
 METRICS = ["log_loss", "brier", "auc", "accuracy"]
+MEAN_ROW = "mean"   # the season label of the row that averages the validation seasons
 
 
 def metrics(y, p) -> dict[str, float]:
@@ -86,6 +88,14 @@ class EloOnly(_HomeWinModel):
         return X["elo_win_prob"].to_numpy(dtype=float)
 
 
+BASELINES = {"always_home": AlwaysHome, "elo_only": EloOnly}   # the scores every model has to beat
+
+
+def baselines() -> dict[str, _HomeWinModel]:
+    """A fresh copy of every baseline, by name."""
+    return {name: cls() for name, cls in BASELINES.items()}
+
+
 # --- Validation folds ---
 
 def development_data() -> pd.DataFrame:
@@ -123,30 +133,69 @@ def season_folds(data: pd.DataFrame) -> list[tuple[np.ndarray, np.ndarray]]:
 
 # --- Scoring a model on the folds ---
 
-def validation_probabilities(model, data: pd.DataFrame, columns: list[str]) -> pd.Series:
+def home_win_probability(model, X) -> np.ndarray:
+    """P(home team wins) from a fitted scikit-learn model: the column of its `predict_proba` for class 1."""
+    return model.predict_proba(X)[:, list(model.classes_).index(1)]
+
+
+def fit_and_predict(model, data: pd.DataFrame, columns: list[str], train, valid) -> np.ndarray:
+    """One fold: fit a fresh copy of `model` on the `train` rows and return P(home wins) for the `valid` rows.
+
+    `train` and `valid` are row positions as `season_folds` gives them. The model only ever sees `columns`.
+    """
+    fitted = clone(model).fit(data.iloc[train][columns], data.iloc[train][features.TARGET])
+    return home_win_probability(fitted, data.iloc[valid][columns])
+
+
+def validation_probabilities_many(models: dict, data: pd.DataFrame, columns: list[str],
+                                  n_jobs: int = 1) -> dict[str, pd.Series]:
+    """The home win probability of every validation game for each model in `models`, indexed like `data`.
+
+    Every (model, fold) pair is an independent job, so with `n_jobs` above 1 (or -1 for every core)
+    the folds of all the models are fitted in parallel. The models themselves are not changed.
+    """
+    if not data.index.is_unique:
+        raise ValueError("data needs a unique index")
+    folds = season_folds(data)
+    jobs = [(name, valid) for name in models for _, valid in folds]
+    predicted = Parallel(n_jobs=n_jobs)(
+        delayed(fit_and_predict)(models[name], data, columns, train, valid)
+        for name in models for train, valid in folds)
+    parts: dict[str, list] = {name: [] for name in models}
+    for (name, valid), p in zip(jobs, predicted):
+        parts[name].append(pd.Series(p, index=data.index[valid]))
+    return {name: pd.concat(series) for name, series in parts.items()}
+
+
+def validation_probabilities(model, data: pd.DataFrame, columns: list[str], n_jobs: int = 1) -> pd.Series:
     """The home win probability of every validation game, indexed like `data`.
 
     For each fold a fresh copy of `model` is fitted on that fold's training seasons only, and then
     predicts its validation season. The model only ever sees `columns`, and `model` itself is not changed.
     """
-    if not data.index.is_unique:
-        raise ValueError("data needs a unique index")
-    parts = []
-    for train, valid in season_folds(data):
-        fitted = clone(model).fit(data.iloc[train][columns], data.iloc[train][features.TARGET])
-        home_win = list(fitted.classes_).index(1)
-        parts.append(pd.Series(fitted.predict_proba(data.iloc[valid][columns])[:, home_win], index=data.index[valid]))
-    return pd.concat(parts)
+    return validation_probabilities_many({"model": model}, data, columns, n_jobs)["model"]
 
 
-def score_probabilities(data: pd.DataFrame, p: pd.Series) -> pd.DataFrame:
-    """One row of metrics per validation season, then a `mean` row: the average over the seasons, so every season weighs the same."""
+def score_probabilities(data: pd.DataFrame, p: pd.Series, **labels) -> pd.DataFrame:
+    """One row of metrics per validation season, then a `mean` row: the average over the seasons, so every season weighs the same.
+
+    Each keyword becomes a leading column holding that value in every row, in the order given, e.g.
+    `model="logreg", version="raw"`.
+    """
     games = data.loc[p.index]
     rows = [{"season": season, "games": len(g), **metrics(g[features.TARGET], p.loc[g.index])}
             for season, g in games.groupby("season")]
     table = pd.DataFrame(rows)
-    mean = {"season": "mean", "games": table["games"].sum(), **table[METRICS].mean()}
-    return pd.concat([table, pd.DataFrame([mean])], ignore_index=True)
+    mean = {"season": MEAN_ROW, "games": table["games"].sum(), **table[METRICS].mean()}
+    table = pd.concat([table, pd.DataFrame([mean])], ignore_index=True)
+    for name, value in reversed(list(labels.items())):
+        table.insert(0, name, value)
+    return table
+
+
+def mean_score(table: pd.DataFrame, metric: str = "log_loss") -> float:
+    """The average over the validation seasons of `metric`, from a table made by `score_probabilities`."""
+    return float(table.loc[table["season"] == MEAN_ROW, metric].iloc[0])
 
 
 def score_model(model, data: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
@@ -190,12 +239,13 @@ def calibration_table(y, p, bins: int | None = None) -> pd.DataFrame:
 
 def main() -> None:
     """Print how the two baselines score on the validation folds."""
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
+    logging.basicConfig(level=logging.INFO, format=config.LOG_FORMAT, datefmt=config.LOG_DATE_FORMAT)
     data = development_data()
     log.info("%d games, %d validation folds: %s", len(data), len(season_folds(data)), ", ".join(config.VALIDATION_FOLDS))
     columns = ["elo_win_prob"]
     with pd.option_context("display.float_format", "{:.4f}".format, "display.width", 120):
-        for name, model in {"always home": AlwaysHome(), "elo only": EloOnly()}.items():
+        for key, model in baselines().items():
+            name = key.replace("_", " ")
             p = validation_probabilities(model, data, columns)
             print(f"\n== {name}: by validation season ==")
             print(score_probabilities(data, p).to_string(index=False))

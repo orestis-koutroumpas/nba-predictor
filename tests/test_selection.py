@@ -233,3 +233,71 @@ def test_a_selection_pipeline_goes_through_score_model_and_beats_the_home_rate(m
 def test_the_selection_module_does_not_depend_on_the_training_module():
     source = open(selection.__file__, encoding="utf-8").read()
     assert "train" not in source.split('"""')[2]  # nothing after the docstring imports or uses train.py
+
+
+# --- the selection steps and the fixed columns (moved here from train.py) ---
+
+def small_games(n=300, seed=0):
+    rng = np.random.default_rng(seed)
+    X = pd.DataFrame(rng.normal(size=(n, 8)), columns=[f"c{i}" for i in range(8)])
+    X["const"] = 1.0
+    y = (X["c0"] + 0.5 * X["c1"] + rng.normal(scale=0.5, size=n) > 0).astype(int)
+    return X, y
+
+
+def test_the_selection_steps_are_built_from_config(monkeypatch):
+    monkeypatch.setattr(config, "RFE_STEP", 3)
+    monkeypatch.setattr(config, "RFE_MODEL", {"alpha": 7, "max_iter": 50})
+    monkeypatch.setattr(config, "SELECTOR_FOREST", {"n_estimators": 11, "min_samples_leaf": 5, "max_features": "sqrt"})
+    step = selection.rfe(12)
+    assert (step.n_features_to_select, step.step, step.estimator.alpha, step.estimator.max_iter) == (12, 3, 7, 50)
+    forest = selection.forest_selector(9)
+    assert (forest.max_features, forest.threshold) == (9, -np.inf)
+    assert (forest.estimator.n_estimators, forest.estimator.random_state) == (11, config.RANDOM_SEED)
+
+
+def test_kept_columns_names_what_the_filter_and_the_selection_keep():
+    X, y = small_games()
+    pipe = Pipeline([("filter", ColumnFilter()), ("scale", StandardScaler()),
+                     ("select", selection.rfe(2)), ("model", LogisticRegression())]).fit(X, y)
+    assert len(selection.kept_columns(pipe)) == 2 and set(selection.kept_columns(pipe)) <= set(X.columns) - {"const"}
+    assert {"c0"} <= set(selection.kept_columns(pipe))
+
+
+def test_kept_columns_without_a_selection_step_is_the_filtered_columns():
+    X, y = small_games()
+    pipe = Pipeline([("filter", ColumnFilter()), ("select", "passthrough"), ("model", LogisticRegression())]).fit(X, y)
+    assert selection.kept_columns(pipe) == [c for c in X.columns if c != "const"]
+
+
+def test_a_wrapper_with_a_pipeline_attribute_is_looked_inside():
+    X, y = small_games()
+    pipe = Pipeline([("filter", ColumnFilter()), ("select", selection.rfe(3)), ("model", LogisticRegression())])
+
+    class Wrapper:
+        def __init__(self, inner):
+            self.pipeline = inner
+
+    assert selection.pipeline_of(pipe) is pipe
+    assert selection.pipeline_of(Wrapper(pipe)).steps is pipe.steps
+    assert selection.kept_columns(Wrapper(pipe.fit(X, y))) == selection.kept_columns(pipe)
+
+
+def test_with_fixed_columns_uses_exactly_those_columns_and_selects_nothing_again():
+    X, y = small_games()
+    pipe = Pipeline([("filter", ColumnFilter()), ("scale", StandardScaler()),
+                     ("select", selection.rfe(3)), ("model", LogisticRegression())]).fit(X, y)
+    columns = selection.kept_columns(pipe)
+    fixed = selection.with_fixed_columns(pipe, columns)
+    assert not hasattr(fixed["model"], "coef_")          # an unfitted copy; the original is untouched
+    assert pipe["select"] != "passthrough"
+    fixed.fit(X, y)
+    assert selection.kept_columns(fixed) == columns and fixed["select"] == "passthrough"
+    assert fixed.predict_proba(X) == pytest.approx(pipe.predict_proba(X), abs=1e-6)
+
+
+def test_keep_columns_refuses_an_input_without_the_saved_columns():
+    X, _ = small_games()
+    with pytest.raises(KeyError, match="missing"):
+        selection.KeepColumns(["c0", "nope"]).fit(X)
+    assert list(selection.KeepColumns(["c1", "c0"]).fit_transform(X).columns) == ["c1", "c0"]

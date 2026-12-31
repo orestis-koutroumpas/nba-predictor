@@ -315,3 +315,65 @@ def test_calibration_table_defaults_to_the_configured_bins():
 def test_calibration_table_rejects_values_that_are_not_probabilities(p):
     with pytest.raises(ValueError):
         evaluate.calibration_table([1, 0], p)
+
+
+# --- shared by every model's scoring: parallel folds, labels, the mean row, the baselines ---
+
+def test_scoring_many_models_in_parallel_gives_the_same_probabilities_as_one_by_one(from_2013):
+    data = results(SEASONS)
+    data["elo_win_prob"] = np.linspace(0.3, 0.7, len(data))
+    models = {"home": AlwaysHome(), "elo": EloOnly()}
+    together = evaluate.validation_probabilities_many(models, data, ["elo_win_prob"], n_jobs=2)
+    assert list(together) == ["home", "elo"]
+    for key, model in models.items():
+        alone = evaluate.validation_probabilities(model, data, ["elo_win_prob"])
+        assert together[key].index.equals(alone.index)
+        assert together[key].to_numpy() == pytest.approx(alone.to_numpy())
+
+
+def test_scoring_many_models_does_not_change_them_and_needs_a_unique_index(from_2013):
+    models = {"home": AlwaysHome()}
+    evaluate.validation_probabilities_many(models, results(SEASONS), ["x"])
+    assert not hasattr(models["home"], "home_rate_")
+    with pytest.raises(ValueError, match="unique"):
+        evaluate.validation_probabilities_many(models, pd.concat([results(SEASONS)] * 2), ["x"])
+
+
+def test_fit_and_predict_fits_on_the_training_rows_only(from_2013):
+    data = results(SEASONS)
+    train, valid = evaluate.season_folds(data)[0]
+    p = evaluate.fit_and_predict(AlwaysHome(), data, ["x"], train, valid)
+    assert p == pytest.approx([data.iloc[train]["home_win"].mean()] * len(valid))
+
+
+def test_home_win_probability_takes_the_column_of_class_one():
+    class Reversed:
+        classes_ = np.array([1, 0])
+        def predict_proba(self, X):
+            return np.array([[0.8, 0.2], [0.3, 0.7]])
+    assert evaluate.home_win_probability(Reversed(), None) == pytest.approx([0.8, 0.3])
+
+
+def test_score_probabilities_puts_the_labels_first_and_ends_with_the_mean_row(from_2013):
+    data = results(SEASONS)
+    p = evaluate.validation_probabilities(AlwaysHome(), data, ["x"])
+    plain = evaluate.score_probabilities(data, p)
+    labelled = evaluate.score_probabilities(data, p, model="home", version="baseline")
+    assert list(labelled.columns[:3]) == ["model", "version", "season"]
+    assert labelled["model"].unique().tolist() == ["home"] and labelled["version"].unique().tolist() == ["baseline"]
+    assert labelled.drop(columns=["model", "version"]).equals(plain)
+    assert labelled["season"].iloc[-1] == evaluate.MEAN_ROW == "mean"
+
+
+def test_mean_score_reads_the_mean_row(from_2013):
+    data = results(SEASONS)
+    table = evaluate.score_model(AlwaysHome(), data, ["x"])
+    assert evaluate.mean_score(table) == pytest.approx(table["log_loss"].iloc[:-1].mean())
+    assert evaluate.mean_score(table, "accuracy") == pytest.approx(table["accuracy"].iloc[:-1].mean())
+
+
+def test_the_baselines_are_fresh_copies_by_name():
+    first, second = evaluate.baselines(), evaluate.baselines()
+    assert list(first) == ["always_home", "elo_only"] == list(evaluate.BASELINES)
+    assert isinstance(first["always_home"], AlwaysHome) and isinstance(first["elo_only"], EloOnly)
+    assert first["elo_only"] is not second["elo_only"]
